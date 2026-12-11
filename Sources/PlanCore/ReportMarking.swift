@@ -33,8 +33,8 @@ enum ReportInk: UInt8, CaseIterable {
         case .previousOnly: return chronological ? "Removed" : "File A only"
         case .nextOnly: return chronological ? "Added" : "File B only"
         case .changed: return chronological ? "Changed" : "Changed A/B"
-        case .shared: return "Gemeinsam"
-        case .outside: return "Nicht verglichen"
+        case .shared: return "Unchanged"
+        case .outside: return "Excluded Area"
         }
     }
 

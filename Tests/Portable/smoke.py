@@ -138,7 +138,7 @@ def verify(root, binary):
     assert "A-101 (p. 1)" in txt[0] and "A-101 (p. 2)" in txt[0], txt
     assert "B-201 (p. 2)" in txt[0] and "B-201 (p. 1)" in txt[0], txt
     assert "No visible differences" in txt[0] and "2 findings" in txt[0], txt
-    assert "Overlay" in txt[1] and "Source Files" in txt[1], txt
+    assert all(label in txt[1] for label in ("Overlay", "Source Files", "Unchanged")), txt
     assert "Detail Views" in txt[2] and all(label in txt[2] for label in ("Before:", "After:")), txt
     assert all(f"Page {number} / 3" in page for number, page in enumerate(txt, 1)), txt
     with pdfium.PdfDocument(report) as doc:

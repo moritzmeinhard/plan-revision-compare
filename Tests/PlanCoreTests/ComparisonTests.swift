@@ -33,6 +33,7 @@ final class ComparisonTests: XCTestCase {
         let second = try report(a, b)
         XCTAssertTrue(second.contains("F01"))
         XCTAssertTrue(second.contains("Detail Views"))
+        XCTAssertTrue(second.contains("Unchanged"), second.text)
         XCTAssertEqual(second.url.lastPathComponent, "Plan Comparison 2.pdf")
         XCTAssertEqual(try Data(contentsOf: first.url), before)
     }
