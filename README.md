@@ -29,6 +29,8 @@ The macOS preview is ad-hoc signed, **not notarized**. If your Mac blocks it, us
 
 Give the files a shared base name such as `Ground Floor REV-1.pdf` and `Ground Floor REV-2.pdf` so the app can label before and after. If it cannot establish revision order, the report uses neutral file labels. Click a numbered finding to see the before/after details; click the same number in the detail view to go back when the corresponding plan view is included.
 
+The detail views use the space around each finding to show nearby labels and geometry at the same magnification on both sides. The full sheet is compared, including dimensions, legends and visible revision fields. A changed digit in a revision box remains a numbered finding because the rendered page alone cannot establish that the change is purely administrative.
+
 ## What the comparison can and cannot tell you
 
 - Works with single sheets, multi-page sets and scans. Reordered sheets are paired where the match is clear; uncertain pairs are flagged.

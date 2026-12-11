@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Before/after excerpts on both platforms use spare space in each pane for surrounding drawing context at the original detail magnification. Every detected finding retains its number and links.
+- Added synthetic report checks for revision digits sharing a finding with an independent vector change, duplicate labels, rotated sheets and scans.
+
 ## 1.3.0 Preview
 
 - First English public edition. The Finder and Explorer commands, PDF reports and filenames, settings, installers, and synthetic examples are in English.
