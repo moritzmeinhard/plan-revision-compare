@@ -7,14 +7,14 @@ $logo = Join-Path $root 'Report Logo.jpg'
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Plan Revision Compare - PDF Settings'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new(495,375)
+$form.ClientSize = [Drawing.Size]::new(495,460)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.AutoScaleMode = 'Dpi'
-$keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged')
+$keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged','ignorePDFText')
 $labels = @('Overview','Overlay','Detail Views (Before and After)','Differences Only',
-            'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets')
-$defaults = @($true,$true,$true,$false,$false,$true,$false)
+            'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets','Ignore PDF text')
+$defaults = @($true,$true,$true,$false,$false,$true,$false,$false)
 try {
     $settings = if (Test-Path -LiteralPath $json) { Get-Content -Raw -LiteralPath $json | ConvertFrom-Json } else { $null }
 } catch {
@@ -28,13 +28,18 @@ for ($i=0; $i -lt $keys.Count; $i++) {
     $check.Location = [Drawing.Point]::new(24,(20+$i*32))
     $check.AutoSize = $true
     $v = if ($null -ne $settings) { $settings.($keys[$i]) } else { $null }
-    $check.Checked = if ($null -ne $v) { [bool]$v } else { $defaults[$i] }
+    $check.Checked = if ($keys[$i] -eq 'ignorePDFText') { ($v -is [bool]) -and $v } elseif ($null -ne $v) { [bool]$v } else { $defaults[$i] }
     $form.Controls.Add($check)
     $checks += $check
 }
+$helpText = New-Object Windows.Forms.Label
+$helpText.Location = [Drawing.Point]::new(24,277)
+$helpText.Size = [Drawing.Size]::new(445,52)
+$helpText.Text = 'Geometry review only. Dimensions, legends, safety notes and revisions may be omitted. Scanned and outlined letters are compared.'
+$form.Controls.Add($helpText)
 $state = @{ newLogo = ''; removeLogo = $false }
 $logoStatus = New-Object Windows.Forms.Label
-$logoStatus.Location = [Drawing.Point]::new(24,290)
+$logoStatus.Location = [Drawing.Point]::new(24,375)
 $logoStatus.Size = [Drawing.Size]::new(445,24)
 $logoStatus.Text = if (Test-Path -LiteralPath $logo) { 'The logo appears in the report.' } else { 'No logo selected.' }
 $form.Controls.Add($logoStatus)
@@ -46,7 +51,7 @@ function Button([string]$text, [int]$x, [int]$y, [int]$w) {
     $form.Controls.Add($b)
     return $b
 }
-$choose = Button 'Choose Logo...' 24 253 144
+$choose = Button 'Choose Logo...' 24 338 144
 $choose.Add_Click({
     $f = New-Object Windows.Forms.OpenFileDialog
     $f.Filter = 'PNG or JPEG|*.png;*.jpg;*.jpeg'
@@ -57,9 +62,9 @@ $choose.Add_Click({
     }
     $f.Dispose()
 })
-$remove = Button 'Remove Logo' 177 253 135
+$remove = Button 'Remove Logo' 177 338 135
 $remove.Add_Click({ $state.newLogo = ''; $state.removeLogo = $true; $logoStatus.Text = 'No logo selected.' })
-$save = Button 'Save' 355 325 112
+$save = Button 'Save' 355 410 112
 $form.AcceptButton = $save
 $save.Add_Click({
     $pending = $null

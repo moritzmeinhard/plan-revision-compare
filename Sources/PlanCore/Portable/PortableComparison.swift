@@ -96,18 +96,28 @@ public enum PortableComparison {
                 let pa = x[i], pb = y[j]
                 let lhs = try a.render(i), rhs = try b.render(j)
                 let scan = pa.scan || pb.scan
-                let inkA = lhs.normalized(scan: pa.scan), inkB = rhs.normalized(scan: pb.scan)
-                let identical = lhs.width == rhs.width && lhs.height == rhs.height && lhs.pixels == rhs.pixels
+                var comparisonA = lhs, comparisonB = rhs
+                var review: TextReview = options.ignorePDFText ? .full : .off
+                if options.ignorePDFText, !scan, let filteredA = a.geometry(i), let filteredB = b.geometry(j) {
+                    comparisonA = filteredA
+                    comparisonB = filteredB
+                    review = .geometry
+                }
+                let inkA = comparisonA.normalized(scan: pa.scan), inkB = comparisonB.normalized(scan: pb.scan)
+                let identical = comparisonA.width == comparisonB.width && comparisonA.height == comparisonB.height
+                    && comparisonA.pixels == comparisonB.pixels
+                let anchorsA = review == .geometry ? lhs.normalized(scan: false) : inkA
+                let anchorsB = review == .geometry ? rhs.normalized(scan: false) : inkB
                 guard let registration = identical ? Registration.identity
-                        : RegistrationSearch.register(inkA, inkB, scan: scan, proposals: { [] }) else {
+                        : RegistrationSearch.register(anchorsA, anchorsB, scan: scan, proposals: { [] }) else {
                     try report.addException(.init(a: pa, b: pb, status: .unaligned)) { [lhs, rhs] }
                     continue
                 }
                 let changes = ChangeMap.detect(a: inkA, b: inkB, registration: registration, scan: scan)
                 let numbers = nextFinding..<(nextFinding + changes.regions.count)
                 nextFinding = numbers.upperBound
-                let sheet = PortableReport.Sheet(a: pa, b: pb, status: .compared(registration, numbers))
-                try report.addComparison(sheet, lhs: lhs, rhs: rhs, changes: changes)
+                let sheet = PortableReport.Sheet(a: pa, b: pb, status: .compared(registration, numbers), review: review)
+                try report.addComparison(sheet, lhs: comparisonA, rhs: comparisonB, changes: changes, originals: [lhs, rhs])
             case let .onlyA(i):
                 try report.addException(.init(a: x[i], b: nil, status: .onlyA)) { [try a.render(i), nil] }
             case let .onlyB(j):

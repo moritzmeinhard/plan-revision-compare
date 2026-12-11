@@ -31,6 +31,12 @@ Give the files a shared base name such as `Ground Floor REV-1.pdf` and `Ground F
 
 The detail views use the space around each finding to show nearby labels and geometry at the same magnification on both sides. The full sheet is compared, including dimensions, legends and visible revision fields. A changed digit in a revision box remains a numbered finding because the rendered page alone cannot establish that the change is purely administrative.
 
+### Geometry review
+
+In settings, enable **Ignore PDF text** for a geometry review. The choice is saved for the next Finder or Explorer comparison and starts off for new and existing users. Printed dimensions, legend entries, safety notes and revision numbers can disappear from the findings. Turn the option off for a complete rendered-page comparison.
+
+On supported vector sheets the overlay and detail views show geometry, including lines behind letters. Full Sheets shows the originals. Scans and lettering drawn as paths stay in scope. If either sheet contains content the worker cannot separate safely, it compares both sheets in full and flags the pair in the report.
+
 ## What the comparison can and cannot tell you
 
 - Works with single sheets, multi-page sets and scans. Reordered sheets are paired where the match is clear; uncertain pairs are flagged.

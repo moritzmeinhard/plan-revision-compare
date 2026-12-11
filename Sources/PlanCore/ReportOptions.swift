@@ -1,5 +1,17 @@
 import Foundation
 
+enum TextReview {
+    case off, geometry, full
+    static let warning = "Geometry review only. PDF text may include dimensions, safety notes, legends and revision numbers. Scans and outlined letters are compared."
+    var evidence: [String] {
+        switch self {
+        case .off: return []
+        case .geometry: return ["PDF text omitted"]
+        case .full: return ["Full comparison: text not separated"]
+        }
+    }
+}
+
 public struct ReportOptions: Codable, Equatable {
     public var overview: Bool
     public var overlay: Bool
@@ -8,16 +20,17 @@ public struct ReportOptions: Codable, Equatable {
     public var fullSheets: Bool
     public var exceptionSheets: Bool
     public var includeUnchanged: Bool
+    public var ignorePDFText = false
 
     public var hasViews: Bool {
         overview || overlay || excerpts || differencesOnly || fullSheets || exceptionSheets
     }
 
     public static var defaultIncludeUnchanged: Bool {
-        #if canImport(PDFiumBridge)
-        false
-        #else
+        #if canImport(PDFKit) && !PORTABLE_WORKER
         true
+        #else
+        false
         #endif
     }
 
@@ -34,7 +47,7 @@ public struct ReportOptions: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overview, overlay, excerpts, differencesOnly, fullSheets, exceptionSheets, includeUnchanged
+        case overview, overlay, excerpts, differencesOnly, fullSheets, exceptionSheets, includeUnchanged, ignorePDFText
     }
 
     public init(from decoder: Decoder) throws {
@@ -49,6 +62,7 @@ public struct ReportOptions: Codable, Equatable {
             exceptionSheets: try values.decodeIfPresent(Bool.self, forKey: .exceptionSheets) ?? defaults.exceptionSheets,
             includeUnchanged: try values.decodeIfPresent(Bool.self, forKey: .includeUnchanged) ?? defaults.includeUnchanged
         )
+        ignorePDFText = (try? values.decode(Bool.self, forKey: .ignorePDFText)) ?? false
     }
 }
 

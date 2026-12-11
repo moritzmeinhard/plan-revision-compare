@@ -65,6 +65,17 @@ API(void, FPDFText_ClosePage, (handle));
 API(int, FPDFText_CountChars, (handle));
 API(int, FPDFText_GetText, (handle,int,int,unsigned short *));
 
+API(int, FPDFPage_GetAnnotCount, (handle));
+API(int, FPDFPage_HasTransparency, (handle));
+API(int, FPDFPageObj_HasTransparency, (handle));
+API(handle, FPDFPageObj_GetClipPath, (handle));
+API(int, FPDFClipPath_CountPaths, (handle));
+API(int, FPDFTextObj_GetTextRenderMode, (handle));
+API(int, FPDFPageObj_GetFillColor, (handle,unsigned *,unsigned *,unsigned *,unsigned *));
+API(int, FPDFPageObj_SetIsActive, (handle,int));
+API(handle, FPDFTextObj_GetFont, (handle));
+API(int, FPDFFont_GetFontData, (handle,void *,size_t,size_t *));
+
 int prc_init(const char *path) {
     if (pdfium) return 1;
 #ifdef _WIN32
@@ -85,6 +96,10 @@ int prc_init(const char *path) {
     LOAD(FPDFBitmap_CreateEx); LOAD(FPDFBitmap_Destroy); LOAD(FPDF_RenderPageBitmap);
     LOAD(FPDF_GetPageLabel); LOAD(FPDFText_LoadPage); LOAD(FPDFText_ClosePage);
     LOAD(FPDFText_CountChars); LOAD(FPDFText_GetText);
+    LOAD(FPDFPage_GetAnnotCount); LOAD(FPDFPage_HasTransparency); LOAD(FPDFPageObj_HasTransparency);
+    LOAD(FPDFPageObj_GetClipPath); LOAD(FPDFClipPath_CountPaths); LOAD(FPDFTextObj_GetTextRenderMode);
+    LOAD(FPDFPageObj_GetFillColor); LOAD(FPDFPageObj_SetIsActive);
+    LOAD(FPDFTextObj_GetFont); LOAD(FPDFFont_GetFontData);
 #undef LOAD
     FPDF_InitLibrary(); return 1;
 fail:
@@ -126,6 +141,31 @@ int prc_large_image(void *page) {
         if (large(FPDFPage_GetObject(page,i), 0, &budget)) return 1;
     return !budget; // uncertain: use scan-safe heuristics on complex pages
 }
+int prc_hide_simple_text(void *page) {
+    if (FPDFPage_GetAnnotCount(page) != 0 || FPDFPage_HasTransparency(page)) return 0;
+    int count = FPDFPage_CountObjects(page);
+    if (count < 1 || count > 100000) return 0;
+    int hidden = 0;
+    for (int i = 0; i < count; ++i) {
+        handle object = FPDFPage_GetObject(page, i);
+        if (!object || FPDFPageObj_HasTransparency(object)) return 0;
+        handle clip = FPDFPageObj_GetClipPath(object);
+        if (clip && FPDFClipPath_CountPaths(clip) >= 0) return 0;
+        int type = FPDFPageObj_GetType(object);
+        if (type == 2) continue;
+        if (type != 1 || FPDFTextObj_GetTextRenderMode(object) != 0) return 0;
+        unsigned r, g, b, alpha;
+        if (!FPDFPageObj_GetFillColor(object, &r, &g, &b, &alpha) ||
+            r || g || b || alpha != 255) return 0;
+        handle font = FPDFTextObj_GetFont(object);
+        size_t length = 0;
+        if (!font || !FPDFFont_GetFontData(font, NULL, 0, &length) || !length) return 0;
+        if (!FPDFPageObj_SetIsActive(object, 0)) return 0;
+        ++hidden;
+    }
+    return hidden > 0;
+}
+
 int prc_gray(void *p, int w, int h, uint8_t *dst) {
     handle bitmap = FPDFBitmap_CreateEx(w,h,1,dst,w);
     if (!bitmap) return 0;

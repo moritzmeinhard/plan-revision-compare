@@ -13,6 +13,7 @@ final class PortableReport {
         let a: PortableSheet?
         let b: PortableSheet?
         let status: Status
+        var review: TextReview = .off
         var sources: [PortableSheet?] { [a, b] }
         var scan: Bool { a?.scan == true || b?.scan == true }
         var name: String {
@@ -115,7 +116,7 @@ final class PortableReport {
 
     deinit { try? file.close() }
 
-    func addComparison(_ sheet: Sheet, lhs: Plane, rhs: Plane, changes: ChangeMap) throws {
+    func addComparison(_ sheet: Sheet, lhs: Plane, rhs: Plane, changes: ChangeMap, originals: [Plane?]) throws {
         guard case let .compared(registration, numbers) = sheet.status else { throw CompareError.report }
         let showSheet = !numbers.isEmpty || options.includeUnchanged
         let overlay = options.overlay && showSheet
@@ -150,7 +151,7 @@ final class PortableReport {
         if whole {
             // The whole-sheet view also serves as a linked plan when neither map is selected.
             let linkedFindings = excerpts && !hasMap ? findings : []
-            try addOriginals("Full Sheets", sheet: sheet, planes: [lhs, rhs], index: index,
+            try addOriginals("Full Sheets", sheet: sheet, planes: originals, index: index,
                              findings: linkedFindings, marking: marking, isWhole: true)
         }
     }
@@ -173,6 +174,7 @@ final class PortableReport {
         switch sheet.status {
         case let .compared(_, numbers):
             if numbers.isEmpty {
+                if sheet.review == .geometry { return "No visible geometry differences" }
                 return sheet.scan ? "No apparent differences in scan" : "No visible differences"
             }
             if sheet.scan {
@@ -188,7 +190,7 @@ final class PortableReport {
 
     private func evidence(_ sheet: Sheet, hatched: Bool = false) -> String {
         guard case let .compared(registration, _) = sheet.status else { return "" }
-        var terms: [String] = []
+        var terms = sheet.review.evidence
         if registration.partialOverlap {
             terms.append(hatched ? "Hatching: area excluded from comparison" : "Only the overlapping area was compared")
         }
@@ -569,6 +571,9 @@ final class PortableReport {
         if number == 1, !omitted.isEmpty {
             let lines = PDFText.wrapped(omitted, size: 8.5, width: (page.rail ? 816 : 702) - noteX - 7)
             canvas.lines(lines.prefix(3), x: noteX, top: 558, size: 8.5, leading: 11)
+        }
+        if options.ignorePDFText {
+            canvas.text(TextReview.warning, x: x, top: 584, size: 7.5)
         }
         let pagination = "Page \(number) / \(total)"
         if page.rail {

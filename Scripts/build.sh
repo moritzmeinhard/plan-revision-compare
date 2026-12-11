@@ -19,6 +19,8 @@ if [[ "$mode" == release ]]; then
     /usr/bin/strip -S "$app/Contents/MacOS/PlanSettings"
     /usr/bin/strip -S "$app/Contents/Helpers/PlanWorker"
 fi
+python3 Scripts/stage-pdfium.py "$app/Contents"
+codesign --force --sign - "$app/Contents/Frameworks/libpdfium.dylib"
 codesign --force --sign - "$app/Contents/Helpers/PlanWorker"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
