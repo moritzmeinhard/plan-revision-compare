@@ -1,0 +1,8 @@
+.build/
+dist/
+.DS_Store
+.swiftpm/
+
+# Local packages and Finder export metadata
+__MACOSX/
+*.dmg

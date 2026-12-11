@@ -1,0 +1,104 @@
+import Foundation
+import PDFiumBridge
+import PlanEngine
+
+struct PortableSheet {
+    let index: Int
+    let label: String?
+    let scan: Bool
+    let pageSize: CGSize
+    let descriptor: SheetDescriptor
+    var name: String { label.map { "\($0) (p. \(index + 1))" } ?? "p. \(index + 1)" }
+}
+
+final class PortablePDF {
+    private let bytes: UnsafeMutableRawPointer
+    private let document: UnsafeMutableRawPointer
+    let count: Int
+
+    init(_ url: URL) throws {
+        let v = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard v.isRegularFile == true, v.isSymbolicLink != true,
+              let size = v.fileSize, size > 0, size <= 256 * 1024 * 1024 else { throw CompareError.inputType }
+        let input = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard !input.isEmpty, input.count <= 256 * 1024 * 1024 else { throw CompareError.inputType }
+        let copy = UnsafeMutableRawPointer.allocate(byteCount: input.count, alignment: 16)
+        input.copyBytes(to: copy.assumingMemoryBound(to: UInt8.self), count: input.count)
+        guard let doc = prc_document(copy, input.count) else {
+            copy.deallocate(); throw CompareError.unreadable(url.lastPathComponent)
+        }
+        let n = Int(prc_pages(doc))
+        guard (1...250).contains(n) else {
+            prc_close_document(doc); copy.deallocate(); throw CompareError.unreadable(url.lastPathComponent)
+        }
+        document = doc; bytes = copy; count = n
+    }
+
+    static func validateReport(_ url: URL, pageCount: Int) throws {
+        // The generated report can have more pages than either input.
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        try data.withUnsafeBytes { bytes in
+            guard let start = bytes.baseAddress, let doc = prc_document(start, bytes.count) else {
+                throw CompareError.report
+            }
+            defer { prc_close_document(doc) }
+            guard Int(prc_pages(doc)) == pageCount else { throw CompareError.report }
+        }
+    }
+
+    deinit { prc_close_document(document); bytes.deallocate() }
+
+    private func withPage<T>(_ index: Int, _ body: (UnsafeMutableRawPointer) throws -> T) throws -> T {
+        guard let page = prc_page(document, Int32(index)) else {
+            throw CompareError.unsupportedPage(index + 1)
+        }
+        defer { prc_close_page(page) }
+        return try body(page)
+    }
+
+    func index() throws -> [PortableSheet] {
+        try (0..<count).map { i in
+            try withPage(i) { page in
+                var buffer = [UInt16](repeating: 0, count: 16_002)
+                let n = buffer.withUnsafeMutableBufferPointer {
+                    prc_label(document, Int32(i), $0.baseAddress, $0.count)
+                }
+                let candidate = String(decoding: buffer.prefix(Int(n)), as: UTF16.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let label: String?
+                if !candidate.isEmpty, candidate.count <= 40, candidate != String(i + 1) {
+                    label = candidate
+                } else {
+                    let expression = #/(?im)(?:^|[ \t])(?:blatt|sheet|plannr\.?)[ \t:#]+([a-z0-9][a-z0-9._/-]{0,28})[ \t]*$/#
+                    let m = buffer.withUnsafeMutableBufferPointer { prc_text(page, $0.baseAddress, $0.count) }
+                    let txt = String(decoding: buffer.prefix(Int(m)), as: UTF16.self)
+                        .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                    let labels = Set(txt.matches(of: expression).map { String($0.1).uppercased() })
+                    label = labels.count == 1 ? labels.first : nil
+                }
+                let scan = prc_large_image(page) != 0
+                let sample = try Self.render(page, index: i, edge: 480).normalized(scan: scan)
+                return PortableSheet(index: i, label: label, scan: scan,
+                    pageSize: CGSize(width: prc_width(page), height: prc_height(page)),
+                    descriptor: SheetDescriptor(label: label?.uppercased(), fingerprint: Fingerprint(sample, scan: scan)))
+            }
+        }
+    }
+
+    func render(_ i: Int, edge: Int = 2304) throws -> Plane {
+        try withPage(i) { try Self.render($0, index: i, edge: edge) }
+    }
+
+    private static func render(_ page: UnsafeMutableRawPointer, index: Int, edge: Int) throws -> Plane {
+        let a = prc_width(page), b = prc_height(page), e = max(a,b)
+        guard a.isFinite, b.isFinite, a > 0, b > 0, a/e > 0.0001, b/e > 0.0001 else {
+            throw CompareError.unsupportedPage(index + 1)
+        }
+        let w = max(1, Int((a/e * Double(edge)).rounded()))
+        let h = max(1, Int((b/e * Double(edge)).rounded()))
+        var samples = [UInt8](repeating: 255, count: w*h)
+        let result = samples.withUnsafeMutableBufferPointer { prc_gray(page, Int32(w), Int32(h), $0.baseAddress) }
+        guard result != 0 else { throw CompareError.unsupportedPage(index + 1) }
+        return Plane(width: w, height: h, pixels: samples)
+    }
+}

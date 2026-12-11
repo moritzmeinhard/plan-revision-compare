@@ -1,0 +1,108 @@
+# Separate editor: never launched by the Explorer command.
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $env:LOCALAPPDATA 'Plan Revision Compare EN'
+$json = Join-Path $root 'Report.json'
+$logo = Join-Path $root 'Report Logo.jpg'
+$form = New-Object Windows.Forms.Form
+$form.Text = 'Plan Revision Compare - PDF Settings'
+$form.StartPosition = 'CenterScreen'
+$form.ClientSize = [Drawing.Size]::new(495,375)
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.AutoScaleMode = 'Dpi'
+$keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged')
+$labels = @('Overview','Overlay','Detail Views (Before and After)','Differences Only',
+            'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets')
+$defaults = @($true,$true,$true,$false,$false,$true,$false)
+try {
+    $settings = if (Test-Path -LiteralPath $json) { Get-Content -Raw -LiteralPath $json | ConvertFrom-Json } else { $null }
+} catch {
+    $form.Dispose()
+    throw 'Could not read saved report settings.'
+}
+$checks = @()
+for ($i=0; $i -lt $keys.Count; $i++) {
+    $check = New-Object Windows.Forms.CheckBox
+    $check.Text = $labels[$i]
+    $check.Location = [Drawing.Point]::new(24,(20+$i*32))
+    $check.AutoSize = $true
+    $v = if ($null -ne $settings) { $settings.($keys[$i]) } else { $null }
+    $check.Checked = if ($null -ne $v) { [bool]$v } else { $defaults[$i] }
+    $form.Controls.Add($check)
+    $checks += $check
+}
+$state = @{ newLogo = ''; removeLogo = $false }
+$logoStatus = New-Object Windows.Forms.Label
+$logoStatus.Location = [Drawing.Point]::new(24,290)
+$logoStatus.Size = [Drawing.Size]::new(445,24)
+$logoStatus.Text = if (Test-Path -LiteralPath $logo) { 'The logo appears in the report.' } else { 'No logo selected.' }
+$form.Controls.Add($logoStatus)
+function Button([string]$text, [int]$x, [int]$y, [int]$w) {
+    $b = New-Object Windows.Forms.Button
+    $b.Text = $text
+    $b.Location = [Drawing.Point]::new($x,$y)
+    $b.Size = [Drawing.Size]::new($w,30)
+    $form.Controls.Add($b)
+    return $b
+}
+$choose = Button 'Choose Logo...' 24 253 144
+$choose.Add_Click({
+    $f = New-Object Windows.Forms.OpenFileDialog
+    $f.Filter = 'PNG or JPEG|*.png;*.jpg;*.jpeg'
+    if ($f.ShowDialog() -eq 'OK') {
+        $state.newLogo = $f.FileName
+        $state.removeLogo = $false
+        $logoStatus.Text = [IO.Path]::GetFileName($f.FileName)
+    }
+    $f.Dispose()
+})
+$remove = Button 'Remove Logo' 177 253 135
+$remove.Add_Click({ $state.newLogo = ''; $state.removeLogo = $true; $logoStatus.Text = 'No logo selected.' })
+$save = Button 'Save' 355 325 112
+$form.AcceptButton = $save
+$save.Add_Click({
+    $pending = $null
+    $failure = 'Could not save report settings.'
+    try {
+        $out = @{}
+        for ($i=0; $i -lt $keys.Count; $i++) { $out[$keys[$i]] = $checks[$i].Checked }
+        $null = [IO.Directory]::CreateDirectory($root)
+        if ($state.newLogo) {
+            $failure = 'Could not import the logo. Choose a readable PNG or JPEG image.'
+            if ((Get-Item -LiteralPath $state.newLogo).Length -gt 10000000) {
+                $failure = 'The logo exceeds 10 MB.'
+                throw $failure
+            }
+            $source = [Drawing.Image]::FromFile($state.newLogo)
+            try {
+                if ($source.Width -gt 4096 -or $source.Height -gt 4096) {
+                    $failure = 'The logo exceeds 4096 by 4096 pixels.'
+                    throw $failure
+                }
+                $failure = 'Could not save the logo.'
+                $ratio = [Math]::Min(1.0,600.0/[Math]::Max($source.Width,$source.Height))
+                $bmp = [Drawing.Bitmap]::new([Math]::Max(1,[int]($source.Width*$ratio)),[Math]::Max(1,[int]($source.Height*$ratio)))
+                try {
+                    $g = [Drawing.Graphics]::FromImage($bmp)
+                    try { $g.Clear([Drawing.Color]::White); $g.DrawImage($source,0,0,$bmp.Width,$bmp.Height) }
+                    finally { $g.Dispose() }
+                    $pending = Join-Path $root ("Report Logo-" + [Guid]::NewGuid().ToString() + ".tmp")
+                    $bmp.Save($pending,[Drawing.Imaging.ImageFormat]::Jpeg)
+                } finally { $bmp.Dispose() }
+            } finally { $source.Dispose() }
+            if ([IO.File]::Exists($logo)) { [IO.File]::Replace($pending,$logo,$null) } else { [IO.File]::Move($pending,$logo) }
+        } elseif ($state.removeLogo -and (Test-Path -LiteralPath $logo)) {
+            $failure = 'Could not remove the logo.'
+            Remove-Item -LiteralPath $logo
+        }
+        $failure = 'Could not save report settings.'
+        $pending = Join-Path $root ("Report-" + [Guid]::NewGuid().ToString() + ".tmp")
+        [IO.File]::WriteAllText($pending, ($out | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($json)) { [IO.File]::Replace($pending,$json,$null) } else { [IO.File]::Move($pending,$json) }
+        $form.Close()
+    } catch { $null = [Windows.Forms.MessageBox]::Show($failure,'Settings Not Saved') }
+    finally { if ($pending -and (Test-Path -LiteralPath $pending)) { Remove-Item -LiteralPath $pending } }
+})
+$null = $form.ShowDialog()
+$form.Dispose()

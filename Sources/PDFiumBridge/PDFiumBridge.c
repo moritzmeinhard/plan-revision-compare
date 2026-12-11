@@ -1,0 +1,150 @@
+// PDFium public C ABI; loaded from an explicitly chosen absolute path, not PATH/CWD.
+#include "PDFiumBridge.h"
+#include <stdlib.h>
+#ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static HMODULE pdfium;
+#define symbol(name) GetProcAddress(pdfium, name)
+
+static DWORD utf8_path(const char *path, wchar_t **result) {
+    *result = NULL;
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (!count) return GetLastError();
+    wchar_t *wide = malloc((size_t)count * sizeof(*wide));
+    if (!wide) return ERROR_NOT_ENOUGH_MEMORY;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count)) {
+        DWORD error = GetLastError();
+        free(wide);
+        return error;
+    }
+    *result = wide;
+    return ERROR_SUCCESS;
+}
+
+uint32_t prc_publish(const char *temporary, const char *destination) {
+    wchar_t *source = NULL, *target = NULL;
+    DWORD error = utf8_path(temporary, &source);
+    if (error == ERROR_SUCCESS) error = utf8_path(destination, &target);
+    // Keep the rename on this volume and let Windows reserve the target name.
+    if (error == ERROR_SUCCESS && !MoveFileExW(source, target, 0)) error = GetLastError();
+    free(target);
+    free(source);
+    return error;
+}
+#else
+#include <dlfcn.h>
+static void *pdfium;
+#define symbol(name) dlsym(pdfium, name)
+#endif
+typedef void *handle;
+#define API(ret, name, args) static ret (*name) args
+API(void, FPDF_InitLibrary, (void));
+API(handle, FPDF_LoadMemDocument64, (const void *, size_t, const char *));
+API(void, FPDF_CloseDocument, (handle));
+API(int, FPDF_GetPageCount, (handle));
+API(handle, FPDF_LoadPage, (handle, int));
+API(void, FPDF_ClosePage, (handle));
+API(double, FPDF_GetPageWidth, (handle));
+API(double, FPDF_GetPageHeight, (handle));
+API(int, FPDFPage_CountObjects, (handle));
+API(handle, FPDFPage_GetObject, (handle,int));
+API(int, FPDFPageObj_GetType, (handle));
+API(int, FPDFImageObj_GetImagePixelSize, (handle,unsigned int *,unsigned int *));
+API(int, FPDFFormObj_CountObjects, (handle));
+API(handle, FPDFFormObj_GetObject, (handle,unsigned long));
+API(handle, FPDFBitmap_CreateEx, (int,int,int,void *,int));
+API(void, FPDFBitmap_Destroy, (handle));
+API(void, FPDF_RenderPageBitmap, (handle,handle,int,int,int,int,int,int));
+API(unsigned long, FPDF_GetPageLabel, (handle,int,void *,unsigned long));
+API(handle, FPDFText_LoadPage, (handle));
+API(void, FPDFText_ClosePage, (handle));
+API(int, FPDFText_CountChars, (handle));
+API(int, FPDFText_GetText, (handle,int,int,unsigned short *));
+
+int prc_init(const char *path) {
+    if (pdfium) return 1;
+#ifdef _WIN32
+    wchar_t *wide = NULL;
+    if (utf8_path(path, &wide) != ERROR_SUCCESS) return 0;
+    pdfium = LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    free(wide);
+#else
+    pdfium = dlopen(path, RTLD_LOCAL | RTLD_NOW);
+#endif
+    if (!pdfium) return 0;
+#define LOAD(name) do { *(void **)(&name) = (void *)symbol(#name); if (!name) goto fail; } while (0)
+    LOAD(FPDF_InitLibrary); LOAD(FPDF_LoadMemDocument64); LOAD(FPDF_CloseDocument);
+    LOAD(FPDF_GetPageCount); LOAD(FPDF_LoadPage); LOAD(FPDF_ClosePage);
+    LOAD(FPDF_GetPageWidth); LOAD(FPDF_GetPageHeight);
+    LOAD(FPDFPage_CountObjects); LOAD(FPDFPage_GetObject); LOAD(FPDFPageObj_GetType);
+    LOAD(FPDFImageObj_GetImagePixelSize); LOAD(FPDFFormObj_CountObjects); LOAD(FPDFFormObj_GetObject);
+    LOAD(FPDFBitmap_CreateEx); LOAD(FPDFBitmap_Destroy); LOAD(FPDF_RenderPageBitmap);
+    LOAD(FPDF_GetPageLabel); LOAD(FPDFText_LoadPage); LOAD(FPDFText_ClosePage);
+    LOAD(FPDFText_CountChars); LOAD(FPDFText_GetText);
+#undef LOAD
+    FPDF_InitLibrary(); return 1;
+fail:
+#ifdef _WIN32
+    FreeLibrary(pdfium);
+#else
+    dlclose(pdfium);
+#endif
+    pdfium = NULL;
+    return 0;
+}
+void *prc_document(const void *contents, size_t length) {
+    return FPDF_LoadMemDocument64(contents, length, NULL);
+}
+void prc_close_document(void *doc) { FPDF_CloseDocument(doc); }
+int prc_pages(void *doc) { return FPDF_GetPageCount(doc); }
+void *prc_page(void *doc, int i) { return FPDF_LoadPage(doc, i); }
+void prc_close_page(void *p) { FPDF_ClosePage(p); }
+double prc_width(void *p) { return FPDF_GetPageWidth(p); }
+double prc_height(void *p) { return FPDF_GetPageHeight(p); }
+static int large(handle o, int depth, unsigned *budget) {
+    if (!o || !*budget) return 0;
+    --*budget;
+    unsigned w = 0, h = 0;
+    switch (FPDFPageObj_GetType(o)) {
+        case 3: return FPDFImageObj_GetImagePixelSize(o, &w, &h) && w >= 320 && h >= 320;
+        case 5: if (depth < 8) {
+            int n = FPDFFormObj_CountObjects(o);
+            for (int i = 0; i < n && *budget; ++i)
+                if (large(FPDFFormObj_GetObject(o, (unsigned long)i), depth + 1, budget)) return 1;
+        }
+    }
+    return 0;
+}
+int prc_large_image(void *page) {
+    unsigned budget = 100000;
+    int n = FPDFPage_CountObjects(page);
+    for (int i = 0; i < n && budget; ++i)
+        if (large(FPDFPage_GetObject(page,i), 0, &budget)) return 1;
+    return !budget; // uncertain: use scan-safe heuristics on complex pages
+}
+int prc_gray(void *p, int w, int h, uint8_t *dst) {
+    handle bitmap = FPDFBitmap_CreateEx(w,h,1,dst,w);
+    if (!bitmap) return 0;
+    FPDF_RenderPageBitmap(bitmap,p,0,0,w,h,0,1); // include visible annotations
+    FPDFBitmap_Destroy(bitmap);
+    return 1;
+}
+int prc_label(void *d, int index, uint16_t *dest, size_t capacity) {
+    unsigned long bytes = FPDF_GetPageLabel(d,index,NULL,0);
+    if (bytes < 2 || bytes/2 > capacity) return 0;
+    if (FPDF_GetPageLabel(d,index,dest,bytes) != bytes) return 0;
+    return (int)(bytes/2-1);
+}
+int prc_text(void *p, uint16_t *dest, size_t capacity) {
+    handle t = FPDFText_LoadPage(p);
+    if (!t) return 0;
+    int n = FPDFText_CountChars(t);
+    if (n > (int)capacity-1) n = (int)capacity-1;
+    int written = n > 0 ? FPDFText_GetText(t,0,n,dest) : 0;
+    FPDFText_ClosePage(t);
+    return written > 0 ? written-1 : 0;
+}

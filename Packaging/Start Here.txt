@@ -1,0 +1,17 @@
+Plan Revision Compare 1.3.0 Preview | macOS Apple Silicon
+
+Requires macOS 14 or newer. This preview is ad-hoc signed and has not
+been notarized. Run Install.command if macOS allows it. If macOS blocks
+the download, use the local source build described in docs/installation.md.
+
+1. Extract the entire ZIP and run Install.command.
+2. In Finder, select the two synthetic PDFs in Examples. Right-click,
+   then choose Quick Actions and Compare Plan Revisions.
+3. Open Plan Comparison.pdf beside the two inputs. If that filename
+   already exists, the app adds a number. Click a finding number to
+   jump to its detail view and back when both views are included.
+4. Open Plan Revision Compare EN.app in your Applications folder to
+   choose report views or add a logo.
+
+To uninstall, remove Plan Revision Compare EN.app from ~/Applications
+and Compare Plan Revisions.workflow from ~/Library/Services.

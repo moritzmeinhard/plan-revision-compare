@@ -1,0 +1,25 @@
+Plan Revision Compare 1.3.0 Preview | Windows 11 x64
+
+1. Extract the entire ZIP into a local folder you can keep. The app
+   runs from that folder after registration.
+2. Run Install.cmd as your regular user to register Compare Plan Revisions
+   for your account. The preview is unsigned. If Windows or your
+   organization's policy blocks it, stop.
+3. In Examples, select the two synthetic PDFs. Right-click, choose
+   Show more options, then Compare Plan Revisions. If Show more options
+   is hidden, check Customize menu where available.
+4. Open Plan Comparison.pdf beside the two inputs. If that filename
+   already exists, the app adds a number. Click a finding number to
+   jump to its detail view and back when both views are included.
+5. Before moving or removing the application folder, run Uninstall.cmd.
+   Your PDFs and report settings stay in place.
+
+The official Microsoft Visual C++ Redistributable (v14, x64) is required.
+If needed, download it from Microsoft:
+https://aka.ms/vc14/vc_redist.x64.exe
+
+Run Report-Settings.ps1 to choose report views and an optional logo
+if your PowerShell policy permits. Swift, Python and Visual Studio
+are build tools and are unnecessary on the computer running the preview.
+
+Windows 10 has yet to be verified.
