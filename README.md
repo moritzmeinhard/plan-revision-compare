@@ -31,6 +31,16 @@ Give the files a shared base name such as `Ground Floor REV-1.pdf` and `Ground F
 
 The detail views use the space around each finding to show nearby labels and geometry at the same magnification on both sides. The full sheet is compared, including dimensions, legends and visible revision fields. A changed digit in a revision box remains a numbered finding because the rendered page alone cannot establish that the change is purely administrative.
 
+### Review and hand off findings
+
+- The overview puts sheets needing a coverage or alignment check first, then sheets with detected changes, then sheets with no visible differences. Review warnings before relying on the report. Finding IDs still link to their plan locations.
+- In the full comparison, a detail view can show the old and new wording when native PDF text can be associated with that finding. The app does not infer a value from a scan or from shapes that merely look like text. Check the original drawing before relying on an extracted value.
+- Enable **Export findings CSV** in settings to save an Excel-readable checklist next to the PDF. Finding IDs match the report. Status and Comment are blank for reviewers. If Excel opens everything in one column, use **Data → From Text/CSV** and choose comma as the delimiter.
+
+### Report branding
+
+Save an optional **Company name** and **Report footer text** in settings alongside the logo. They are reused on future reports without another prompt. For example, enter your firm name and `Internal review only`. Leave the fields blank to omit them; the app does not assign a copyright or approval status.
+
 ### Geometry review
 
 In settings, enable **Ignore PDF text** for a geometry review. The choice is saved for the next Finder or Explorer comparison and starts off for new and existing users. Printed dimensions, legend entries, safety notes and revision numbers can disappear from the findings. Turn the option off for a complete rendered-page comparison.

@@ -1,6 +1,7 @@
 // PDFium public C ABI; loaded from an explicitly chosen absolute path, not PATH/CWD.
 #include "PDFiumBridge.h"
 #include <stdlib.h>
+#include <math.h>
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0602
@@ -65,6 +66,11 @@ API(void, FPDFText_ClosePage, (handle));
 API(int, FPDFText_CountChars, (handle));
 API(int, FPDFText_GetText, (handle,int,int,unsigned short *));
 
+API(unsigned long, FPDFTextObj_GetText, (handle,handle,unsigned short *,unsigned long));
+API(int, FPDFPageObj_GetBounds, (handle,float *,float *,float *,float *));
+API(int, FPDF_PageToDevice, (handle,int,int,int,int,int,double,double,int *,int *));
+API(int, FPDFPage_GetRotation, (handle));
+
 API(int, FPDFPage_GetAnnotCount, (handle));
 API(int, FPDFPage_HasTransparency, (handle));
 API(int, FPDFPageObj_HasTransparency, (handle));
@@ -101,6 +107,11 @@ int prc_init(const char *path) {
     LOAD(FPDFPageObj_GetFillColor); LOAD(FPDFPageObj_SetIsActive);
     LOAD(FPDFTextObj_GetFont); LOAD(FPDFFont_GetFontData);
 #undef LOAD
+    // Readouts are optional for older versions of the renderer.
+    *(void **)(&FPDFTextObj_GetText) = (void *)symbol("FPDFTextObj_GetText");
+    *(void **)(&FPDFPageObj_GetBounds) = (void *)symbol("FPDFPageObj_GetBounds");
+    *(void **)(&FPDF_PageToDevice) = (void *)symbol("FPDF_PageToDevice");
+    *(void **)(&FPDFPage_GetRotation) = (void *)symbol("FPDFPage_GetRotation");
     FPDF_InitLibrary(); return 1;
 fail:
 #ifdef _WIN32
@@ -164,6 +175,42 @@ int prc_hide_simple_text(void *page) {
         ++hidden;
     }
     return hidden > 0;
+}
+
+int prc_text_objects(void *p, int width, int height, uint16_t *values, int32_t *bounds,
+                     size_t capacity, size_t stride) {
+    if (!FPDFTextObj_GetText || !FPDFPageObj_GetBounds || !FPDF_PageToDevice ||
+        !FPDFPage_GetRotation || FPDFPage_GetRotation(p) != 0) return 0;
+    int count = FPDFPage_CountObjects(p);
+    if (count < 1 || count > 10000) return 0;
+    handle page_text = FPDFText_LoadPage(p);
+    if (!page_text) return 0;
+    size_t written = 0;
+    for (int i = 0; i < count; ++i) {
+        handle object = FPDFPage_GetObject(p, i);
+        if (!object || FPDFPageObj_GetType(object) != 1) continue;
+        if (written == capacity) { written = 0; break; }
+        uint16_t *value = values + written * stride;
+        unsigned long bytes = FPDFTextObj_GetText(object, page_text, NULL, 0);
+        // Keep a bounding row even for oversized/unreadable objects, so they can
+        // veto attribution where they overlap another text object.
+        value[0] = 0;
+        if (bytes >= 4 && bytes % 2 == 0 && bytes / 2 <= stride &&
+            FPDFTextObj_GetText(object, page_text, value, bytes) != bytes) value[0] = 0;
+        float left, bottom, right, top;
+        int x0, y0, x1, y1;
+        if (!FPDFPageObj_GetBounds(object, &left, &bottom, &right, &top) ||
+            !isfinite(left) || !isfinite(bottom) || !isfinite(right) || !isfinite(top) ||
+            !FPDF_PageToDevice(p, 0, 0, width, height, 0, left, top, &x0, &y0) ||
+            !FPDF_PageToDevice(p, 0, 0, width, height, 0, right, bottom, &x1, &y1)) {
+            written = 0; break;
+        }
+        bounds[4 * written] = x0; bounds[4 * written + 1] = y0;
+        bounds[4 * written + 2] = x1; bounds[4 * written + 3] = y1;
+        ++written;
+    }
+    FPDFText_ClosePage(page_text);
+    return (int)written;
 }
 
 int prc_gray(void *p, int w, int h, uint8_t *dst) {

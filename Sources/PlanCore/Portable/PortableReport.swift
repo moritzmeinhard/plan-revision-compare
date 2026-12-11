@@ -31,6 +31,7 @@ final class PortableReport {
     private struct Finding {
         let number: Int
         let pixels: PixelBox
+        let nativeText: FindingText?
         var code: String { PortableReport.findingCode(number) }
     }
 
@@ -116,7 +117,8 @@ final class PortableReport {
 
     deinit { try? file.close() }
 
-    func addComparison(_ sheet: Sheet, lhs: Plane, rhs: Plane, changes: ChangeMap, originals: [Plane?]) throws {
+    func addComparison(_ sheet: Sheet, lhs: Plane, rhs: Plane, changes: ChangeMap, originals: [Plane?],
+                       findingsCSV: FindingsCSV? = nil, textReadouts: [Int: FindingText] = [:]) throws {
         guard case let .compared(registration, numbers) = sheet.status else { throw CompareError.report }
         let showSheet = !numbers.isEmpty || options.includeUnchanged
         let overlay = options.overlay && showSheet
@@ -129,8 +131,17 @@ final class PortableReport {
         rows.append(Row(sheet: sheet,
                         firstPage: hasMap || excerpts || whole ? firstPage : nil,
                         findings: hasMap || excerpts ? numbers : numbers.lowerBound..<numbers.lowerBound))
-        let findings = zip(numbers, changes.regions).map { Finding(number: $0, pixels: $1) }
-        let marking = hasMap || excerpts ? ReportMarking(changes, scan: sheet.scan) : nil
+        let findings = zip(numbers, changes.regions).enumerated().map {
+            Finding(number: $0.element.0, pixels: $0.element.1, nativeText: textReadouts[$0.offset])
+        }
+        let marking = hasMap || excerpts || (findingsCSV != nil && !findings.isEmpty)
+            ? ReportMarking(changes, scan: sheet.scan) : nil
+        if let findingsCSV, let marking {
+            for finding in findings {
+                findingsCSV.append(sheet: sheet.name, finding: finding.code,
+                                   categories: marking.findings(in: finding.pixels), chronological: chronological)
+            }
+        }
 
         if overlay, let marking {
             try addMap(sheet, changes: changes, marking: marking, findings: findings,
@@ -168,6 +179,31 @@ final class PortableReport {
             notice = nil
         }
         try addOriginals(status(sheet), sheet: sheet, planes: planes(), index: index, notice: notice)
+    }
+
+    private func overviewPriority(_ sheet: Sheet) -> OverviewPriority {
+        switch sheet.status {
+        case .unaligned, .ambiguous: return .notCompared
+        case .onlyA, .onlyB: return .changed
+        case let .compared(registration, numbers):
+            if registration.partialOverlap || sheet.scan { return .limitedCoverage }
+            return numbers.isEmpty ? .noVisibleDifferences : .changed
+        }
+    }
+
+    private func overviewEvidence(_ sheet: Sheet) -> String {
+        switch sheet.status {
+        case .unaligned, .ambiguous: return "Not compared"
+        case .onlyA, .onlyB: return "No counterpart to compare"
+        case let .compared(registration, _):
+            if registration.partialOverlap {
+                let coverage = "Only the overlapping area was compared"
+                let extra = sheet.review.evidence.first ?? (sheet.scan ? "Verify scan against original" : nil)
+                return extra.map { coverage + " · " + $0 } ?? coverage
+            }
+            let note = evidence(sheet)
+            return note.isEmpty ? "Full sheet compared" : note
+        }
     }
 
     private func status(_ sheet: Sheet) -> String {
@@ -217,7 +253,7 @@ final class PortableReport {
         return items.isEmpty ? "" : "Other sheets: " + items.joined(separator: " · ")
     }
 
-    private func addOverview(_ range: Range<Int>) throws {
+    private func addOverview(_ range: Range<Int>, order: [Int], summary: String) throws {
         var page = newPage()
         let subtitle: String
         if range.count == rows.count {
@@ -226,7 +262,7 @@ final class PortableReport {
             subtitle = "Sheets \(range.lowerBound + 1)–\(range.upperBound) of \(rows.count)"
         }
         if range.lowerBound == 0 { setDestination(.overview, on: page) }
-        header("Overview", subtitle: subtitle, on: &page)
+        header("Overview", subtitle: subtitle + "  ·  " + summary, on: &page)
         var sourceTop: CGFloat = 69
         for (index, lines) in sourceLines.enumerated() {
             page.text(labels[index], x: Self.margin, top: sourceTop, size: 9.5, bold: true)
@@ -243,14 +279,14 @@ final class PortableReport {
         page.text("Findings", x: findingsX, top: tableTop - 12, size: 8.5, bold: true)
         page.text("Report", x: pageX, top: tableTop - 12, size: 8.5, bold: true, width: 58, right: true)
         page.rule(top: tableTop)
-        for (offset, i) in range.enumerated() {
+        for (offset, i) in order[range].enumerated() {
             let row = rows[i]
             let top = tableTop + CGFloat(offset) * Self.rowHeight
             setDestination(.overviewRow(i), on: page, top: top - 20)
             let sheet = PDFText.wrapped(row.sheet.name, size: 9.5, width: comparisonX - Self.margin - 15)
             page.lines(sheet.prefix(2), x: Self.margin, top: top + 5, size: 9.5, leading: 11)
             page.text(status(row.sheet), x: comparisonX, top: top + 4, size: 9.5, bold: true, width: 284)
-            page.text(evidence(row.sheet), x: comparisonX, top: top + 16, size: 8, color: .muted, width: 284)
+            page.text(overviewEvidence(row.sheet), x: comparisonX, top: top + 16, size: 8, color: .muted, width: 284)
             let codes: String
             if row.findings.count > 4 {
                 codes = Self.findingCode(row.findings.lowerBound) + "–" + Self.findingCode(row.findings.upperBound - 1)
@@ -404,11 +440,17 @@ final class PortableReport {
                           top: labelTop, size: 7.3, width: 44)
             }
             let box = finding.pixels
-            let paneHeight: CGFloat = 196
+            let hasText = finding.nativeText != nil
+            if let native = finding.nativeText {
+                for (value, x) in zip([native.a, native.b], columns) {
+                    page.text("PDF text: " + value, x: x, top: top + 10, size: 8.5, width: paneWidth)
+                }
+            }
+            let paneHeight: CGFloat = hasText ? 181 : 196
             let crop = box.excerpt(inWidth: images[0].width, height: images[0].height, paneAspect: paneWidth / paneHeight)
             for (image, x) in zip(images, columns) {
                 let snippet = image.crop(crop)
-                let placement = Self.fitted(snippet.size, in: Self.rect(x, top + 10, paneWidth, paneHeight))
+                let placement = Self.fitted(snippet.size, in: Self.rect(x, top + (hasText ? 25 : 10), paneWidth, paneHeight))
                 try draw(snippet, in: placement, on: &page)
                 page.stroke(placement)
                 let marked = Self.project(box, originX: crop.x0, originY: crop.y0,
@@ -568,9 +610,12 @@ final class PortableReport {
             canvas.link(Self.rect(x - 2, 554, 80, 16), to: link.target)
             noteX += 86
         }
-        if number == 1, !omitted.isEmpty {
-            let lines = PDFText.wrapped(omitted, size: 8.5, width: (page.rail ? 816 : 702) - noteX - 7)
-            canvas.lines(lines.prefix(3), x: noteX, top: 558, size: 8.5, leading: 11)
+        let right: CGFloat = page.rail ? Self.width - Self.margin : 702
+        let notices = number == 1 && !omitted.isEmpty
+            ? PDFText.wrapped(omitted, size: 8.5, width: right - noteX - 7) : []
+        canvas.lines(notices.prefix(3), x: noteX, top: 558, size: 8.5, leading: 11)
+        if notices.count < 2 {
+            canvas.text(options.reportBrandingLine, x: x, top: 573, size: 8, color: .muted, width: right - x - 7)
         }
         if options.ignorePDFText {
             canvas.text(TextReview.warning, x: x, top: 584, size: 7.5)
@@ -629,8 +674,11 @@ final class PortableReport {
         guard rows.count == sheetCount else { throw CompareError.report }
         let detailCount = pages.count
         if options.overview {
+            let priorities = rows.map { overviewPriority($0.sheet) }
+            let order = OverviewPriority.rowOrder(priorities)
+            let summary = OverviewPriority.summary(priorities)
             for start in stride(from: 0, to: rows.count, by: rowsPerPage) {
-                try addOverview(start..<min(start + rowsPerPage, rows.count))
+                try addOverview(start..<min(start + rowsPerPage, rows.count), order: order, summary: summary)
             }
         }
         let ordered = pages.dropFirst(detailCount) + pages.prefix(detailCount)

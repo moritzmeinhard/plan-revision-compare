@@ -26,12 +26,13 @@ struct ReportEntry {
 struct NumberedRegion {
     let code: String
     let pixels: PixelBox
+    var nativeText: FindingText? = nil
 }
 
 enum ReportAnalysis {
     static let resolution = 2304
 
-    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch], ignoreText: Bool = false) throws -> [ReportEntry] {
+    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch], ignoreText: Bool = false, includeTextReadouts: Bool = true) throws -> [ReportEntry] {
         var next = 1
         return try matches.map { match in
             switch match {
@@ -59,10 +60,16 @@ enum ReportAnalysis {
                     return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .unaligned)
                 }
                 let changes = equal ? [] : ChangeMap.detect(a: inkA, b: inkB, registration: registration, scan: scan).regions
-                let numbers = changes.map { bounds in
+                let readouts: [Int: FindingText]
+                if includeTextReadouts, !ignoreText, !scan, !changes.isEmpty, changes.count <= 512,
+                   !registration.partialOverlap, registration.pose.approximatelyIdentity() {
+                    readouts = NativePageText.changes(a: a.nativeText(i, matching: rawA),
+                        b: b.nativeText(j, matching: rawB), registration: registration, regions: changes)
+                } else { readouts = [:] }
+                let numbers = changes.enumerated().map { index, bounds in
                     let code = String(format: "F%02d", next)
                     next += 1
-                    return NumberedRegion(code: code, pixels: bounds)
+                    return NumberedRegion(code: code, pixels: bounds, nativeText: readouts[index])
                 }
                 return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .compared(registration, numbers), review: review)
             case let .onlyA(i):

@@ -45,9 +45,12 @@ public enum PortableComparison {
         let temporary = selection.folder.appendingPathComponent(".Plan Comparison-\(UUID().uuidString).tmp")
         try Data().write(to: temporary, options: .withoutOverwriting)
         defer { try? fm.removeItem(at: temporary) }
-        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y, matches: matches, logo: PortableLogo(settingsURL))
+        let findingsCSV = options.exportFindingsCSV ? FindingsCSV() : nil
+        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y, matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV)
         try PortablePDF.validateReport(temporary, pageCount: count)
-        return try publish(temporary, in: selection.folder)
+        let report = try publish(temporary, in: selection.folder)
+        _ = try findingsCSV?.write(beside: report)
+        return report
     }
 
     private static func publish(_ temporary: URL, in folder: URL) throws -> URL {
@@ -86,7 +89,7 @@ public enum PortableComparison {
 
     private static func write(url: URL, selection: PlanSelection, options: ReportOptions,
                               a: PortablePDF, b: PortablePDF, x: [PortableSheet], y: [PortableSheet],
-                              matches: [SheetMatch], logo: PortableLogo?) throws -> Int {
+                              matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?) throws -> Int {
         let report = try PortableReport(url, selection: selection, options: options,
                                         sheetCount: matches.count, logo: logo)
         var nextFinding = 1
@@ -117,7 +120,14 @@ public enum PortableComparison {
                 let numbers = nextFinding..<(nextFinding + changes.regions.count)
                 nextFinding = numbers.upperBound
                 let sheet = PortableReport.Sheet(a: pa, b: pb, status: .compared(registration, numbers), review: review)
-                try report.addComparison(sheet, lhs: comparisonA, rhs: comparisonB, changes: changes, originals: [lhs, rhs])
+                let readouts: [Int: FindingText]
+                if options.excerpts, !options.ignorePDFText, !scan, !changes.regions.isEmpty, changes.regions.count <= 512,
+                   !registration.partialOverlap, registration.pose.approximatelyIdentity() {
+                    readouts = NativePageText.changes(a: a.nativeText(i, matching: lhs),
+                        b: b.nativeText(j, matching: rhs), registration: registration, regions: changes.regions)
+                } else { readouts = [:] }
+                try report.addComparison(sheet, lhs: comparisonA, rhs: comparisonB, changes: changes,
+                                         originals: [lhs, rhs], findingsCSV: findingsCSV, textReadouts: readouts)
             case let .onlyA(i):
                 try report.addException(.init(a: x[i], b: nil, status: .onlyA)) { [try a.render(i), nil] }
             case let .onlyB(j):

@@ -50,6 +50,8 @@ private struct ReportSettings: View {
                 Text("Geometry review only. Dimensions, legends, safety notes and revisions may be omitted. Scanned and outlined letters are compared.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Export findings CSV", isOn: $draft.exportFindingsCSV)
+                    .help("Save an editable findings list beside the PDF report.")
                 if !draft.hasViews {
                     Text("Enable at least one view to export a report from Finder.")
                         .font(.callout)
@@ -62,7 +64,7 @@ private struct ReportSettings: View {
 
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("PDF Logo (Optional)").fontWeight(.semibold)
+                Text("Report Branding (Optional)").fontWeight(.semibold)
                 HStack(spacing: 10) {
                     if let logo {
                         Image(logo, scale: 1, label: Text("Logo preview"))
@@ -82,6 +84,28 @@ private struct ReportSettings: View {
                     Text(logoError).font(.callout).foregroundStyle(.red)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
+                HStack {
+                    Text("Company name").frame(width: 125, alignment: .leading)
+                    TextField("Optional", text: $draft.companyName)
+                        .accessibilityLabel("Company name")
+                }.textFieldStyle(.roundedBorder)
+                    .help("Up to 60 characters; shown in the report footer.")
+                    .onChange(of: draft.companyName) { _, value in
+                        if value.count > ReportOptions.companyNameLimit {
+                            draft.companyName = String(value.prefix(ReportOptions.companyNameLimit))
+                        }
+                    }
+                HStack {
+                    Text("Report footer text").frame(width: 125, alignment: .leading)
+                    TextField("Optional", text: $draft.reportFooterText)
+                        .accessibilityLabel("Report footer text")
+                }.textFieldStyle(.roundedBorder)
+                    .help("Up to 120 characters; leave blank to hide it.")
+                    .onChange(of: draft.reportFooterText) { _, value in
+                        if value.count > ReportOptions.reportFooterTextLimit {
+                            draft.reportFooterText = String(value.prefix(ReportOptions.reportFooterTextLimit))
+                        }
+                    }
             }
 
             Divider()

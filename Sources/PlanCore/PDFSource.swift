@@ -36,6 +36,13 @@ final class PDFSource {
         return result
     }
 
+    func nativeText(_ index: Int, matching plane: Plane) -> NativePageText? {
+        guard let page = try? reference(index), page.rotationAngle == 0,
+              let source = geometrySource, let full = try? source.render(index, edge: max(plane.width, plane.height)),
+              full.width == plane.width, full.height == plane.height else { return nil }
+        return source.nativeText(index, matching: full)
+    }
+
     init(_ url: URL) throws {
         self.url = url
         let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])

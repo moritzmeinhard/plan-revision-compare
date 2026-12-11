@@ -28,12 +28,15 @@ final class PDFReport {
     private var pageNumber = 0
     private var totalPages = 0
     private let geometryReview: Bool
+    private let brandingLine: String
     private var hasOverview = false
     private var omittedSheets = ""
     private var labels: [String] { selection.labels }
 
-    init(output: URL, selection: PlanSelection, logo: CGImage?, geometryReview: Bool = false) throws {
+    init(output: URL, selection: PlanSelection, logo: CGImage?, geometryReview: Bool = false,
+         brandingLine: String = "") throws {
         self.geometryReview = geometryReview
+        self.brandingLine = brandingLine
         self.selection = selection
         self.logo = logo
         var bounds = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
@@ -45,7 +48,8 @@ final class PDFReport {
         self.pdf = pdf
     }
 
-    func write(a: PDFSource, b: PDFSource, entries: [ReportEntry], content: ReportContent) throws -> Int {
+    func write(a: PDFSource, b: PDFSource, entries: [ReportEntry], content: ReportContent,
+               findingsCSV: FindingsCSV? = nil) throws -> Int {
         hasOverview = content.includesOverview
         let sourceX = Self.margin + 72
         let filenames = [selection.a, selection.b].map {
@@ -62,22 +66,27 @@ final class PDFReport {
         }
         totalPages = nextPage - 1
         if hasOverview {
+            let priorities = entries.map(overviewPriority)
+            let order = OverviewPriority.rowOrder(priorities)
+            let summary = OverviewPriority.summary(priorities)
             for start in stride(from: 0, to: entries.count, by: rowsPerPage) {
                 overview(entries, rows: start..<min(start + rowsPerPage, entries.count),
+                         order: order, summary: summary,
                          pageNumbers: firstPages, content: content, filenames: filenames,
                          sourceX: sourceX, tableTop: tableTop)
             }
         } else {
             omittedSheets = omittedNotice(entries: entries, content: content)
         }
-        for (index, pages) in content.sheets.enumerated() where !pages.isEmpty {
+        for (index, pages) in content.sheets.enumerated() {
             let entry = entries[index]
             switch entry.status {
             case let .compared(registration, regions):
+                guard !pages.isEmpty || (findingsCSV != nil && !regions.isEmpty) else { continue }
                 try comparison(entry, a: a, b: b, registration: registration,
-                               regions: regions, pages: pages, index: index)
+                               regions: regions, pages: pages, index: index, findingsCSV: findingsCSV)
             default:
-                try diagnostic(entry, a: a, b: b, destination: section(index))
+                if !pages.isEmpty { try diagnostic(entry, a: a, b: b, destination: section(index)) }
             }
         }
         pdf.closePDF()
@@ -86,7 +95,8 @@ final class PDFReport {
 
     private func section(_ index: Int) -> String { "sheet-\(index + 1)" }
 
-    private func overview(_ entries: [ReportEntry], rows: Range<Int>, pageNumbers: [Int?], content: ReportContent,
+    private func overview(_ entries: [ReportEntry], rows: Range<Int>, order: [Int], summary: String,
+                          pageNumbers: [Int?], content: ReportContent,
                           filenames: [[CTLine]], sourceX: CGFloat, tableTop: CGFloat) {
         let subtitle: String
         if rows.count == entries.count {
@@ -94,7 +104,7 @@ final class PDFReport {
         } else {
             subtitle = "Sheets \(rows.lowerBound + 1)–\(rows.upperBound) of \(entries.count)"
         }
-        begin("Overview", subtitle: subtitle, destination: rows.lowerBound == 0 ? "overview" : nil)
+        begin("Overview", subtitle: subtitle + "  ·  " + summary, destination: rows.lowerBound == 0 ? "overview" : nil)
         let x = Self.margin
         var sourceTop: CGFloat = 69
         for (index, filename) in filenames.enumerated() {
@@ -112,14 +122,14 @@ final class PDFReport {
         text("Findings", x: findingsX, top: tableTop - 12, size: 8.5, bold: true)
         text("Report", x: pageX, top: tableTop - 12, size: 8.5, bold: true, width: 58, right: true)
         line(y: tableTop)
-        for (offset, i) in rows.enumerated() {
+        for (offset, i) in order[rows].enumerated() {
             let item = entries[i]
             let top = tableTop + CGFloat(offset) * Self.overviewRowHeight
             pdf.addDestination(overviewRow(i) as CFString, at: CGPoint(x: 0, y: Self.height - top + 20))
             let sheet = wrapped(item.name, size: 9.5, width: comparisonX - x - 15)
             draw(Array(sheet.prefix(2)), x: x, top: top + 5, size: 9.5, leading: 11)
             text(status(item), x: comparisonX, top: top + 4, size: 9.5, bold: true, width: 284)
-            text(evidence(item), x: comparisonX, top: top + 16, size: 8, color: muted, width: 284)
+            text(overviewEvidence(item), x: comparisonX, top: top + 16, size: 8, color: muted, width: 284)
             let pages = content.sheets[i]
             let hasFindings = pages.contains { page in
                 if case .excerpts = page { return true }
@@ -135,6 +145,31 @@ final class PDFReport {
             line(y: top + Self.overviewRowHeight)
         }
         end()
+    }
+
+    private func overviewPriority(_ entry: ReportEntry) -> OverviewPriority {
+        switch entry.status {
+        case .unaligned, .ambiguous: return .notCompared
+        case .onlyA, .onlyB: return .changed
+        case let .compared(registration, regions):
+            if registration.partialOverlap || entry.scan { return .limitedCoverage }
+            return regions.isEmpty ? .noVisibleDifferences : .changed
+        }
+    }
+
+    private func overviewEvidence(_ entry: ReportEntry) -> String {
+        switch entry.status {
+        case .unaligned, .ambiguous: return "Not compared"
+        case .onlyA, .onlyB: return "No counterpart to compare"
+        case let .compared(registration, _):
+            if registration.partialOverlap {
+                let coverage = "Only the overlapping area was compared"
+                let extra = entry.review.evidence.first ?? (entry.scan ? "Verify scan against original" : nil)
+                return extra.map { coverage + " · " + $0 } ?? coverage
+            }
+            let note = evidence(entry)
+            return note.isEmpty ? "Full sheet compared" : note
+        }
     }
 
     private func status(_ entry: ReportEntry) -> String {
@@ -190,8 +225,8 @@ final class PDFReport {
 
     private func comparison(_ entry: ReportEntry, a: PDFSource, b: PDFSource,
                             registration: Registration, regions: [NumberedRegion],
-                            pages: [ReportContent.SheetPage], index: Int) throws {
-        if pages == [.fullSheets] {
+                            pages: [ReportContent.SheetPage], index: Int, findingsCSV: FindingsCSV?) throws {
+        if pages == [.fullSheets] && (findingsCSV == nil || regions.isEmpty) {
             try originalPages("Full Sheets", entry: entry, a: a, b: b, destination: section(index))
             return
         }
@@ -210,11 +245,18 @@ final class PDFReport {
             comparisonA = ga
             comparisonB = gb
         }
-        let map = hasMap || hasExcerpts
+        let map = hasMap || hasExcerpts || (findingsCSV != nil && !regions.isEmpty)
             ? ChangeMap.detect(a: comparisonA.normalized(scan: sa.scan), b: comparisonB.normalized(scan: sb.scan),
                                registration: registration, scan: entry.scan)
             : nil
         let marking = map.map { ReportMarking($0, scan: entry.scan) }
+        if let findingsCSV, let marking {
+            for region in regions {
+                findingsCSV.append(sheet: entry.name, finding: region.code,
+                                   categories: marking.findings(in: region.pixels),
+                                   chronological: selection.hasChronology)
+            }
+        }
         var images: (CGImage, CGImage)?
         if hasExcerpts {
             let warped = comparisonB.warped(width: comparisonA.width, height: comparisonA.height,
@@ -447,11 +489,17 @@ final class PDFReport {
                 text(category.title(chronological: selection.hasChronology),
                      x: codeX + 8, top: labelTop, size: 7.3, width: 44)
             }
-            let paneHeight: CGFloat = 196
+            let hasText = item.nativeText != nil
+            if let native = item.nativeText {
+                for (value, x) in [(native.a, firstX), (native.b, secondX)] {
+                    text("PDF text: " + value, x: x, top: top + 10, size: 8.5, width: paneWidth)
+                }
+            }
+            let paneHeight: CGFloat = hasText ? 181 : 196
             let crop = box.excerpt(inWidth: imageA.width, height: imageA.height, paneAspect: paneWidth / paneHeight)
             let source = CGRect(x: crop.x0, y: crop.y0, width: crop.width, height: crop.height)
             for (image, x) in [(imageA, firstX), (imageB, secondX)] {
-                let frame = rect(x, top + 10, paneWidth, paneHeight)
+                let frame = rect(x, top + (hasText ? 25 : 10), paneWidth, paneHeight)
                 if let snippet = image.cropping(to: source) {
                     let fittedRect = fitted(source.size, frame)
                     pdf.draw(snippet, in: fittedRect)
@@ -687,9 +735,11 @@ final class PDFReport {
             pdf.setDestination(link.destination as CFString, for: rect(x - 2, 554, 80, 16))
             noteX += 86
         }
-        if pageNumber == 1 && !omittedSheets.isEmpty {
-            let lines = wrapped(omittedSheets, size: 8.5, width: right - noteX - 7)
-            draw(lines, x: noteX, top: 558, size: 8.5, leading: 11)
+        let notices = pageNumber == 1 && !omittedSheets.isEmpty
+            ? wrapped(omittedSheets, size: 8.5, width: right - noteX - 7) : []
+        draw(notices, x: noteX, top: 558, size: 8.5, leading: 11)
+        if notices.count < 2 && !brandingLine.isEmpty {
+            text(brandingLine, x: x, top: 573, size: 8, color: muted, width: right - x - 7)
         }
     }
 
