@@ -2,6 +2,12 @@
 
 Compare two revisions of a construction drawing PDF directly from Finder or Windows Explorer. The app creates an offline PDF report beside your plans, with a sheet index, color-coded changes and clickable detail views. It does not modify the source PDFs.
 
+## Demo
+
+![On macOS, two PDFs are selected in Finder and compared through Quick Actions. The resulting PDF shows a new garage storage room and an enlarged bedroom window.](docs/demo.gif)
+
+Original drawing: Jay Osborne / FreeFarmhouse, [American Farmhouse Extended Plans, sheet A1.0 (2021)](https://www.freefarmhouse.com/uploads/b/244cd9c0-4894-11ea-8aad-9b21e8eb84db/American%20Farmhouse%20Extended%202021-12-25.pdf#page=3), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The garage partition and bedroom window were edited for this AI-assisted demo; they are not an official revision. The demo GIF is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Downloads
 
 Plan Revision Compare 1.3.0 Preview is the first English public edition. Get the platform ZIPs from [GitHub Releases](../../releases).
