@@ -2,7 +2,7 @@ import Foundation
 
 public enum CompareError: LocalizedError {
     case selectionCount, inputType, sameFolder, repeatedFile, settings, report
-    case noReportViews, noReportContent
+    case noReportViews, noReportContent, findingsCSV
     case unreadable(String)
     case unsupportedPage(Int)
     case write(Int32)
@@ -29,6 +29,7 @@ public enum CompareError: LocalizedError {
         case .noReportContent:
             return "None of the selected views are available for these PDFs. Enable Overview or another view in Plan Revision Compare."
         case .report: return "Could not create the PDF report."
+        case .findingsCSV: return "The PDF report was created, but the findings CSV could not be saved beside it."
         case .pdfLibrary: return "Could not load PDFium. Keep the PDF library next to the worker."
         case .publish(let windowsError):
             let detail = windowsError.map { " (Windows error \($0))" } ?? ""

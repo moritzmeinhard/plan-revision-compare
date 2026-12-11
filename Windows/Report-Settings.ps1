@@ -7,16 +7,16 @@ $logo = Join-Path $root 'Report Logo.jpg'
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Plan Revision Compare - PDF Settings'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new(495,460)
+$form.ClientSize = [Drawing.Size]::new(495,565)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.AutoScaleMode = 'Dpi'
-$keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged','ignorePDFText')
+$keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged','ignorePDFText','exportFindingsCSV')
 $labels = @('Overview','Overlay','Detail Views (Before and After)','Differences Only',
-            'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets','Ignore PDF text')
-$defaults = @($true,$true,$true,$false,$false,$true,$false,$false)
+            'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets','Ignore PDF text','Export findings CSV')
+$defaults = @($true,$true,$true,$false,$false,$true,$false,$false,$false)
 try {
-    $settings = if (Test-Path -LiteralPath $json) { Get-Content -Raw -LiteralPath $json | ConvertFrom-Json } else { $null }
+    $settings = if (Test-Path -LiteralPath $json) { Get-Content -Raw -Encoding UTF8 -LiteralPath $json | ConvertFrom-Json } else { $null }
 } catch {
     $form.Dispose()
     throw 'Could not read saved report settings.'
@@ -26,9 +26,10 @@ for ($i=0; $i -lt $keys.Count; $i++) {
     $check = New-Object Windows.Forms.CheckBox
     $check.Text = $labels[$i]
     $check.Location = [Drawing.Point]::new(24,(20+$i*32))
+    if ($keys[$i] -eq 'exportFindingsCSV') { $check.Location = [Drawing.Point]::new(24,330) }
     $check.AutoSize = $true
     $v = if ($null -ne $settings) { $settings.($keys[$i]) } else { $null }
-    $check.Checked = if ($keys[$i] -eq 'ignorePDFText') { ($v -is [bool]) -and $v } elseif ($null -ne $v) { [bool]$v } else { $defaults[$i] }
+    $check.Checked = if ($keys[$i] -in @('ignorePDFText','exportFindingsCSV')) { ($v -is [bool]) -and $v } elseif ($null -ne $v) { [bool]$v } else { $defaults[$i] }
     $form.Controls.Add($check)
     $checks += $check
 }
@@ -39,7 +40,7 @@ $helpText.Text = 'Geometry review only. Dimensions, legends, safety notes and re
 $form.Controls.Add($helpText)
 $state = @{ newLogo = ''; removeLogo = $false }
 $logoStatus = New-Object Windows.Forms.Label
-$logoStatus.Location = [Drawing.Point]::new(24,375)
+$logoStatus.Location = [Drawing.Point]::new(24,407)
 $logoStatus.Size = [Drawing.Size]::new(445,24)
 $logoStatus.Text = if (Test-Path -LiteralPath $logo) { 'The logo appears in the report.' } else { 'No logo selected.' }
 $form.Controls.Add($logoStatus)
@@ -51,7 +52,7 @@ function Button([string]$text, [int]$x, [int]$y, [int]$w) {
     $form.Controls.Add($b)
     return $b
 }
-$choose = Button 'Choose Logo...' 24 338 144
+$choose = Button 'Choose Logo...' 24 370 144
 $choose.Add_Click({
     $f = New-Object Windows.Forms.OpenFileDialog
     $f.Filter = 'PNG or JPEG|*.png;*.jpg;*.jpeg'
@@ -62,9 +63,31 @@ $choose.Add_Click({
     }
     $f.Dispose()
 })
-$remove = Button 'Remove Logo' 177 338 135
+$remove = Button 'Remove Logo' 177 370 135
 $remove.Add_Click({ $state.newLogo = ''; $state.removeLogo = $true; $logoStatus.Text = 'No logo selected.' })
-$save = Button 'Save' 355 410 112
+function BrandingField([string]$title, [int]$y, [int]$limit, $value) {
+    $label = New-Object Windows.Forms.Label
+    $label.Text = $title
+    $label.Location = [Drawing.Point]::new(24,($y + 3))
+    $label.Size = [Drawing.Size]::new(170,24)
+    $form.Controls.Add($label)
+    $field = New-Object Windows.Forms.TextBox
+    $field.AccessibleName = $title
+    $field.Location = [Drawing.Point]::new(198,$y)
+    $field.Size = [Drawing.Size]::new(269,24)
+    $field.MaxLength = $limit
+    if ($value -is [string]) {
+        $display = ($value -replace "[\s\p{Cc}\p{Cf}]+"," ").Trim()
+        $parts = [Globalization.StringInfo]::new($display)
+        if ($parts.LengthInTextElements -gt $limit) { $display = $parts.SubstringByTextElements(0,$limit) }
+        $field.Text = $display
+    }
+    $form.Controls.Add($field)
+    return $field
+}
+$company = BrandingField 'Company name (optional)' 435 60 $settings.companyName
+$footer = BrandingField 'Report footer text (optional)' 467 120 $settings.reportFooterText
+$save = Button 'Save' 355 514 112
 $form.AcceptButton = $save
 $save.Add_Click({
     $pending = $null
@@ -72,6 +95,8 @@ $save.Add_Click({
     try {
         $out = @{}
         for ($i=0; $i -lt $keys.Count; $i++) { $out[$keys[$i]] = $checks[$i].Checked }
+        $out.companyName = ($company.Text -replace '[\s\p{Cc}\p{Cf}]+',' ').Trim()
+        $out.reportFooterText = ($footer.Text -replace '[\s\p{Cc}\p{Cf}]+',' ').Trim()
         $null = [IO.Directory]::CreateDirectory($root)
         if ($state.newLogo) {
             $failure = 'Could not import the logo. Choose a readable PNG or JPEG image.'

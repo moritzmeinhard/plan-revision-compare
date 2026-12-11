@@ -21,6 +21,30 @@ public struct ReportOptions: Codable, Equatable {
     public var exceptionSheets: Bool
     public var includeUnchanged: Bool
     public var ignorePDFText = false
+    public var exportFindingsCSV = false
+    public var companyName = ""
+    public var reportFooterText = ""
+
+    public static let companyNameLimit = 60
+    public static let reportFooterTextLimit = 120
+
+    /// A report footer occupies one line. Normalize pasted line breaks and control
+    /// characters so settings cannot interfere with either renderer's layout.
+    static func brandingField(_ value: String, limit: Int) -> String {
+        let cleaned = value.unicodeScalars.prefix(4096).map { scalar in
+            scalar.properties.isWhitespace || CharacterSet.controlCharacters.contains(scalar)
+                ? " " : String(scalar)
+        }.joined()
+        let oneLine = cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(oneLine.prefix(limit)).trimmingCharacters(in: .whitespaces)
+    }
+
+    var reportBrandingLine: String {
+        [
+            Self.brandingField(companyName, limit: Self.companyNameLimit),
+            Self.brandingField(reportFooterText, limit: Self.reportFooterTextLimit)
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     public var hasViews: Bool {
         overview || overlay || excerpts || differencesOnly || fullSheets || exceptionSheets
@@ -47,7 +71,8 @@ public struct ReportOptions: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overview, overlay, excerpts, differencesOnly, fullSheets, exceptionSheets, includeUnchanged, ignorePDFText
+        case overview, overlay, excerpts, differencesOnly, fullSheets, exceptionSheets, includeUnchanged, ignorePDFText, exportFindingsCSV
+        case companyName, reportFooterText
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,6 +88,11 @@ public struct ReportOptions: Codable, Equatable {
             includeUnchanged: try values.decodeIfPresent(Bool.self, forKey: .includeUnchanged) ?? defaults.includeUnchanged
         )
         ignorePDFText = (try? values.decode(Bool.self, forKey: .ignorePDFText)) ?? false
+        exportFindingsCSV = (try? values.decode(Bool.self, forKey: .exportFindingsCSV)) ?? false
+        companyName = Self.brandingField((try? values.decode(String.self, forKey: .companyName)) ?? "",
+                                         limit: Self.companyNameLimit)
+        reportFooterText = Self.brandingField((try? values.decode(String.self, forKey: .reportFooterText)) ?? "",
+                                              limit: Self.reportFooterTextLimit)
     }
 }
 
@@ -97,7 +127,10 @@ public struct ReportSettingsStore {
     }
 
     public func saveOptions(_ options: ReportOptions) throws {
-        try write(JSONEncoder().encode(options), to: optionsFile)
+        var normalized = options
+        normalized.companyName = ReportOptions.brandingField(options.companyName, limit: ReportOptions.companyNameLimit)
+        normalized.reportFooterText = ReportOptions.brandingField(options.reportFooterText, limit: ReportOptions.reportFooterTextLimit)
+        try write(JSONEncoder().encode(normalized), to: optionsFile)
     }
 
     func write(_ data: Data, to file: URL) throws {

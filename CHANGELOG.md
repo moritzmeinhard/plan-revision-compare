@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prioritize sheets needing a coverage or alignment check in the PDF overview.
+- Show directly attributable before/after PDF text in detail views.
+- Add an optional findings CSV with editable status and comment columns.
+- Add optional company and footer text to report branding.
 - Added the optional **Ignore PDF text** geometry review on Mac and Windows. Each supported pair omits ordinary PDF text objects. Complex and scanned pairs use full comparison.
 
 - Before/after excerpts on both platforms use spare space in each pane for surrounding drawing context at the original detail magnification. Every detected finding retains its number and links.

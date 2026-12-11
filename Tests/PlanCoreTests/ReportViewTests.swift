@@ -141,7 +141,7 @@ final class ReportViewTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(page.string).contains("Page \(i + 1) / \(pdf.pageCount)"))
             XCTAssertTrue(destinations(page).allSatisfy { (0..<pdf.pageCount).contains($0) })
         }
-        XCTAssertEqual(destinations(try XCTUnwrap(pdf.page(at: 0))), [1, 5, 7, 8])
+        XCTAssertEqual(destinations(try XCTUnwrap(pdf.page(at: 0))), [1, 7, 8, 5])
     }
 
     func testExcerptsOnlyPreserveNeutralLabelsAndScanEvidence() throws {

@@ -96,6 +96,33 @@ final class PortablePDF {
         }
     }
 
+    func nativeText(_ index: Int, matching full: Plane) -> NativePageText? {
+        try? withPage(index) { page -> NativePageText? in
+            let capacity = 2000, stride = 66
+            var values = [UInt16](repeating: 0, count: capacity * stride)
+            var bounds = [Int32](repeating: 0, count: capacity * 4)
+            let count = values.withUnsafeMutableBufferPointer { v in
+                bounds.withUnsafeMutableBufferPointer { b in
+                    Int(prc_text_objects(page, Int32(full.width), Int32(full.height), v.baseAddress, b.baseAddress,
+                                         capacity, stride))
+                }
+            }
+            guard count > 0, prc_hide_simple_text(page) == 1 else { return nil }
+            let geometry = try Self.render(page, index: index, edge: max(full.width, full.height))
+            guard geometry.width == full.width, geometry.height == full.height else { return nil }
+            let runs: [NativePageText.Run] = (0..<count).compactMap { i in
+                let l = Int(bounds[4*i]), t = Int(bounds[4*i+1])
+                let r = Int(bounds[4*i+2]), b = Int(bounds[4*i+3])
+                guard l >= 0, t >= 0, r <= full.width, b <= full.height, r > l, b > t else { return nil }
+                let codeUnits = values[(i*stride)..<((i+1)*stride)].prefix { $0 != 0 }
+                let value = !codeUnits.isEmpty && codeUnits.allSatisfy { (32...126).contains($0) }
+                    ? String(decoding: codeUnits, as: UTF16.self).trimmingCharacters(in: .whitespaces) : ""
+                return .init(value: value, box: PixelBox(l, t, r, b))
+            }
+            return NativePageText(full: full, geometry: geometry, runs: runs)
+        }
+    }
+
     private static func render(_ page: UnsafeMutableRawPointer, index: Int, edge: Int) throws -> Plane {
         let a = prc_width(page), b = prc_height(page), e = max(a,b)
         guard a.isFinite, b.isFinite, a > 0, b > 0, a/e > 0.0001, b/e > 0.0001 else {

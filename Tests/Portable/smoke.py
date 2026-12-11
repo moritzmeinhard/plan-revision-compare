@@ -208,14 +208,14 @@ def verify(root, binary):
     txt = inspect(many)
     assert len(txt) == 7, txt
     assert "Sheets 1–14 of 17" in txt[0] and "Sheets 15–17 of 17" in txt[1], txt[:2]
-    assert "F01–F05" in txt[1] and "B-201" in txt[1] and "Removed" in txt[1], txt[1]
+    assert "F01–F05" in txt[0] and "B-201" in txt[0] and "Removed" in txt[0], txt[0]
     assert "Overlay" in txt[2] and all("Detail Views" in page for page in txt[3:6]), txt
     assert "Removed" in txt[6] and "B-201" in txt[6], txt[6]
     routes = [(label, src, dst) for label, src, dst, _, _ in report_links(many)]
     for code, excerpt in zip(("F01", "F02", "F03", "F04", "F05"), (3, 3, 4, 4, 5)):
         assert (code, 2, excerpt) in routes and (code, excerpt, 2) in routes, routes
-    assert any("A-101" in label and (src, dst) == (1, 2) for label, src, dst in routes), routes
-    assert any("B-201" in label and (src, dst) == (1, 6) for label, src, dst in routes), routes
+    assert any("A-101" in label and (src, dst) == (0, 2) for label, src, dst in routes), routes
+    assert any("B-201" in label and (src, dst) == (0, 6) for label, src, dst in routes), routes
 
     (settings / "Report.json").write_text(json.dumps({"includeUnchanged": True}), encoding="utf-8")
     bulk = record(call(bulk_old, bulk_new))
@@ -250,7 +250,13 @@ def verify(root, binary):
 if __name__ == "__main__":
     binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
     from ignore_text import check as verify_ignore_text
+    from findings_csv import check as verify_findings_csv
+    from native_text_readout import verify as verify_text_readout
+    from branding import verify as verify_branding
 
     with tempfile.TemporaryDirectory(prefix="plan-compare-smoke-") as path:
         verify(pathlib.Path(path), binary)
         verify_ignore_text(binary, pathlib.Path(path) / "ignore-text")
+        verify_findings_csv(binary, pathlib.Path(path) / "findings-csv")
+        verify_text_readout(binary, pathlib.Path(path) / "native-text-readout")
+        verify_branding(binary, pathlib.Path(path) / "branding")
