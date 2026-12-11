@@ -23,6 +23,18 @@ public struct PixelBox: Equatable {
         (self.x0, self.y0, self.x1, self.y1) = (x0, y0, x1, y1)
     }
 
+    /// Shows up to one additional crop width or height at the existing magnification.
+    public func excerpt(inWidth width: Int, height: Int, paneAspect: Double) -> PixelBox {
+        let padded = expanded(by: max(32, max(self.width, self.height) / 5), width: width, height: height)
+        let availableWidth = min(width, padded.width * 2)
+        let availableHeight = min(height, padded.height * 2)
+        let cropWidth = max(padded.width, Int(min(Double(availableWidth), Double(padded.height) * paneAspect)))
+        let cropHeight = max(padded.height, Int(min(Double(availableHeight), Double(padded.width) / paneAspect)))
+        let left = min(max(0, padded.x0 - (cropWidth - padded.width) / 2), width - cropWidth)
+        let top = min(max(0, padded.y0 - (cropHeight - padded.height) / 2), height - cropHeight)
+        return PixelBox(left, top, left + cropWidth, top + cropHeight)
+    }
+
     public func expanded(by padding: Int, width: Int, height: Int) -> PixelBox {
         PixelBox(max(0, x0 - padding), max(0, y0 - padding),
                  min(width, x1 + padding), min(height, y1 + padding))

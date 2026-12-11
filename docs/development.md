@@ -25,7 +25,15 @@ PLAN_COMPARE_EN_SETTINGS_DIRECTORY="$work/Settings" \
 
 Open the resulting PDF and check the report text, metadata and finding links. Test the Finder menu separately with synthetic plans and confirm the input file checksums stay the same.
 
-## Windows
+## Revision-field regression
+
+Run `python Tests/Portable/revision_review.py /path/to/worker` with the Python test dependencies from the Windows workflow. It accepts either worker. Add `--output new-directory` to keep the six synthetic comparisons and their PDFs.
+
+The control pair contains one native text object changing from `Revision 01` to `Revision 02`. A second pair also changes a separate vector mark inside the last digit's bounds. Both pairs have matching digit coordinates across revisions, one changed region, and all changed pixels inside the digit box. Removing just the two revision text objects in memory and rendering again leaves a difference only in the second pair. Text and bounds alone would classify both pairs alike.
+
+This object-removal experiment uses PDFium in the test harness. The macOS report pipeline gets rendered pixels from Quartz and text selections from PDFKit. It has no equivalent object-removal pass. Both workers keep the revision finding on the primary map. The regression also exercises adjacent drawing changes, duplicate revision labels, rotated pages and image-only scans, and follows the finding links in both directions.
+
+## Windows build
 
 Use native x64 Developer PowerShell for Visual Studio 2022, Swift 6.2.3 and the x64 PDFium build pinned in the workflow. See [Windows build instructions](../Windows/README.md).
 

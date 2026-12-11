@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import PDFKit
+import PlanEngine
 import XCTest
 @testable import PlanCore
 
@@ -72,6 +73,53 @@ final class ComparisonTests: XCTestCase {
         XCTAssertTrue(mixedResult.contains("F01"), mixedResult.text)
         XCTAssertTrue(mixedResult.contains("F02"), mixedResult.text)
         XCTAssertTrue(mixedResult.contains("Added"), mixedResult.text)
+    }
+
+    func testFocusedExcerptsPreserveScaleAndContextAtSheetEdges() {
+        let aspect = 1.8
+        let boxes = [PixelBox(1, 150, 7, 160), PixelBox(600, 1, 620, 12),
+                     PixelBox(598, 80, 600, 290), PixelBox(3, 452, 636, 460)]
+        for box in boxes {
+            let old = box.expanded(by: max(32, max(box.width, box.height) / 5), width: 640, height: 460)
+            let crop = box.excerpt(inWidth: 640, height: 460, paneAspect: aspect)
+            XCTAssertTrue(crop.x0 >= 0 && crop.y0 >= 0 && crop.x1 <= 640 && crop.y1 <= 460)
+            XCTAssertTrue(crop.x0 <= old.x0 && crop.x1 >= old.x1 && crop.y0 <= old.y0 && crop.y1 >= old.y1)
+            XCTAssertGreaterThan(crop.width * crop.height, old.width * old.height)
+            XCTAssertLessThanOrEqual(crop.width, old.width * 2)
+            XCTAssertLessThanOrEqual(crop.height, old.height * 2)
+            XCTAssertEqual(min(aspect / Double(old.width), 1 / Double(old.height)),
+                           min(aspect / Double(crop.width), 1 / Double(crop.height)), accuracy: 1e-10)
+        }
+    }
+
+    func testWallLegendEdgeDimensionAndRevisionRetainLinkedExcerpts() throws {
+        var old = Sheet(7)
+        old.detailX = 398
+        old.nearRevisionNote = "FD30"
+        old.edgeDimension = "900"
+        old.revisionField = 1
+        let a = try write("Focus REV-1", [old])
+        for change: (inout Sheet) -> Void in [
+            { $0.detailX = 417 }, { $0.nearRevisionNote = "FD60" },
+            { $0.edgeDimension = "950" }, { $0.revisionField = 2 }
+        ] {
+            var edited = old
+            change(&edited)
+            let b = try write("Focus REV-2", [edited])
+            let pdf = try XCTUnwrap(PDFDocument(url: try report(a, b).url))
+            let overlay = try XCTUnwrap(pdf.page(at: 1))
+            let markers = overlay.annotations.filter { $0.type == "Link" && $0.bounds.minY > 50 }
+            XCTAssertFalse(markers.isEmpty)
+            for marker in markers {
+                let code = try XCTUnwrap(overlay.selection(for: marker.bounds)?.string)
+                XCTAssertTrue(code.hasPrefix("F"), code)
+                let detail = try XCTUnwrap((marker.destination ?? (marker.action as? PDFActionGoTo)?.destination)?.page)
+                XCTAssertTrue(detail.annotations.contains { link in
+                    detail.selection(for: link.bounds)?.string == code &&
+                    (link.destination ?? (link.action as? PDFActionGoTo)?.destination)?.page === overlay
+                }, code)
+            }
+        }
     }
 
     func testMovedRotatedScaledAndCropped() throws {
@@ -257,6 +305,7 @@ struct Sheet {
     var scan = false
     var revisionField: Int?
     var nearRevisionNote: String?
+    var edgeDimension: String?
     var detailX: CGFloat?
     var transform = CGAffineTransform.identity
     var crop: CGRect?
@@ -354,5 +403,8 @@ private func draw(_ sheet: Sheet, _ canvas: CGContext, tone: CGFloat) {
     if let note = sheet.nearRevisionNote {
         text(note, at: 555, 40, size: 8)
         canvas.strokeEllipse(in: CGRect(x: 558, y: 52, width: 6, height: 6))
+    }
+    if let dimension = sheet.edgeDimension {
+        text(dimension, at: 622, 215, size: 6)
     }
 }

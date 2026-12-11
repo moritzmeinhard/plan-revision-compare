@@ -437,11 +437,11 @@ final class PDFReport {
                 text(category.title(chronological: selection.hasChronology),
                      x: codeX + 8, top: labelTop, size: 7.3, width: 44)
             }
-            let padding = max(32, max(box.width, box.height) / 5)
-            let crop = box.expanded(by: padding, width: imageA.width, height: imageA.height)
+            let paneHeight: CGFloat = 196
+            let crop = box.excerpt(inWidth: imageA.width, height: imageA.height, paneAspect: paneWidth / paneHeight)
             let source = CGRect(x: crop.x0, y: crop.y0, width: crop.width, height: crop.height)
             for (image, x) in [(imageA, firstX), (imageB, secondX)] {
-                let frame = rect(x, top + 10, paneWidth, 196)
+                let frame = rect(x, top + 10, paneWidth, paneHeight)
                 if let snippet = image.cropping(to: source) {
                     let fittedRect = fitted(source.size, frame)
                     pdf.draw(snippet, in: fittedRect)

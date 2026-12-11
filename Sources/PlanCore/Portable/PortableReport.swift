@@ -402,11 +402,11 @@ final class PortableReport {
                           top: labelTop, size: 7.3, width: 44)
             }
             let box = finding.pixels
-            let padding = max(32, max(box.width, box.height) / 5)
-            let crop = box.expanded(by: padding, width: images[0].width, height: images[0].height)
+            let paneHeight: CGFloat = 196
+            let crop = box.excerpt(inWidth: images[0].width, height: images[0].height, paneAspect: paneWidth / paneHeight)
             for (image, x) in zip(images, columns) {
                 let snippet = image.crop(crop)
-                let placement = Self.fitted(snippet.size, in: Self.rect(x, top + 10, paneWidth, 196))
+                let placement = Self.fitted(snippet.size, in: Self.rect(x, top + 10, paneWidth, paneHeight))
                 try draw(snippet, in: placement, on: &page)
                 page.stroke(placement)
                 let marked = Self.project(box, originX: crop.x0, originY: crop.y0,
