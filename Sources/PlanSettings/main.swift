@@ -46,6 +46,10 @@ private struct ReportSettings: View {
                 Toggle("Show Unchanged Sheets", isOn: $draft.includeUnchanged)
                     .help("Applies to Overlay and Full Sheets.")
                     .disabled(!draft.overlay && !draft.fullSheets)
+                Toggle("Ignore PDF text", isOn: $draft.ignorePDFText)
+                Text("Geometry review only. Dimensions, legends, safety notes and revisions may be omitted. Scanned and outlined letters are compared.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !draft.hasViews {
                     Text("Enable at least one view to export a report from Finder.")
                         .font(.callout)

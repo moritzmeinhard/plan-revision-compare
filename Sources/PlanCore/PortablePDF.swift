@@ -89,6 +89,13 @@ final class PortablePDF {
         try withPage(i) { try Self.render($0, index: i, edge: edge) }
     }
 
+    func geometry(_ index: Int, edge: Int = 2304) -> Plane? {
+        try? withPage(index) { page -> Plane? in
+            guard prc_hide_simple_text(page) == 1 else { return nil }
+            return try Self.render(page, index: index, edge: edge)
+        }
+    }
+
     private static func render(_ page: UnsafeMutableRawPointer, index: Int, edge: Int) throws -> Plane {
         let a = prc_width(page), b = prc_height(page), e = max(a,b)
         guard a.isFinite, b.isFinite, a > 0, b > 0, a/e > 0.0001, b/e > 0.0001 else {

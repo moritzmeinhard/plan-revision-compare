@@ -13,6 +13,7 @@ struct ReportEntry {
     let b: SheetPage?
     let byLabel: Bool
     let status: Status
+    var review: TextReview = .off
 
     var name: String {
         if let a, let b { return "\(a.name) ↔ \(b.name)" }
@@ -30,19 +31,29 @@ struct NumberedRegion {
 enum ReportAnalysis {
     static let resolution = 2304
 
-    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch]) throws -> [ReportEntry] {
+    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch], ignoreText: Bool = false) throws -> [ReportEntry] {
         var next = 1
         return try matches.map { match in
             switch match {
             case let .pair(i, j, byLabel):
                 let sa = a.sheets[i], sb = b.sheets[j]
-                let rawA = try a.render(i, longEdge: resolution)
-                let rawB = try b.render(j, longEdge: resolution)
+                let originalA = try a.render(i, longEdge: resolution)
+                let originalB = try b.render(j, longEdge: resolution)
+                var rawA = originalA, rawB = originalB
+                var review: TextReview = ignoreText ? .full : .off
+                if ignoreText, !sa.scan, !sb.scan, let ga = a.geometry(i, matching: rawA),
+                   let gb = b.geometry(j, matching: rawB) {
+                    rawA = ga
+                    rawB = gb
+                    review = .geometry
+                }
                 let inkA = rawA.normalized(scan: sa.scan), inkB = rawB.normalized(scan: sb.scan)
                 let scan = sa.scan || sb.scan
                 let equal = rawA.width == rawB.width && rawA.height == rawB.height && rawA.pixels == rawB.pixels
-                let registration = equal ? .identity : RegistrationSearch.register(inkA, inkB, scan: scan) {
-                    VisionRegistration.proposals(a: inkA, b: inkB)
+                let anchorsA = review == .geometry ? originalA.normalized(scan: false) : inkA
+                let anchorsB = review == .geometry ? originalB.normalized(scan: false) : inkB
+                let registration = equal ? .identity : RegistrationSearch.register(anchorsA, anchorsB, scan: scan) {
+                    VisionRegistration.proposals(a: anchorsA, b: anchorsB)
                 }
                 guard let registration else {
                     return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .unaligned)
@@ -53,7 +64,7 @@ enum ReportAnalysis {
                     next += 1
                     return NumberedRegion(code: code, pixels: bounds)
                 }
-                return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .compared(registration, numbers))
+                return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .compared(registration, numbers), review: review)
             case let .onlyA(i):
                 return ReportEntry(a: a.sheets[i], b: nil, byLabel: false, status: .onlyA)
             case let .onlyB(j):

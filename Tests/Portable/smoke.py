@@ -249,5 +249,8 @@ def verify(root, binary):
 
 if __name__ == "__main__":
     binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
+    from ignore_text import check as verify_ignore_text
+
     with tempfile.TemporaryDirectory(prefix="plan-compare-smoke-") as path:
         verify(pathlib.Path(path), binary)
+        verify_ignore_text(binary, pathlib.Path(path) / "ignore-text")

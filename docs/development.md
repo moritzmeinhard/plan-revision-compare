@@ -6,12 +6,18 @@
 - `Sources/PlanPortableWorker/` and `Windows/` contain the portable worker, Explorer command, installer and Windows settings.
 - `Tests/` contains XCTest cases, synthetic fixtures and end-to-end Windows checks.
 
+## Text separation
+
+Sheet pairing uses the original pages. Both workers use PDFium to render geometry on a temporary page handle, deactivating actual text objects. They keep separate path objects at every position. The supported subset contains paths and ordinary opaque black fill text with a readable backing font. Transformed text can qualify. Images, forms, annotations, effective clipping, transparency, knockout text and unsupported objects trigger a full comparison for the pair. A page without separable text also triggers full comparison. Alignment uses the original page evidence where the geometry images differ. The app writes no edited source PDF.
+
 ## macOS
 
 ```sh
 swift test -c release
 ./Scripts/package.sh
 ```
+
+The Mac build stages the Apple Silicon PDFium library from the SHA-256-pinned pypdfium2 5.13.0 wheel and copies its bundled license notices into the app. Python 3 and a network connection are needed for the first build, or place the pinned wheel at `.build/pdfium-5.13.0-arm64.whl` for an offline build. Both runtime modes work offline. `swift build` alone builds the command line tools. To exercise geometry review with the bundled dependency use the worker inside the staged app.
 
 The package script builds and ad-hoc signs the app, generates the synthetic PDFs in `Examples`, and writes the Apple Silicon ZIP and `SHA256SUMS-macOS.txt` under `dist/`. For a worker smoke test without installing the Quick Action, run these commands from the checkout.
 
@@ -31,7 +37,7 @@ Run `python Tests/Portable/revision_review.py /path/to/worker` with the Python t
 
 The control pair contains one native text object changing from `Revision 01` to `Revision 02`. A second pair also changes a separate vector mark inside the last digit's bounds. Both pairs have matching digit coordinates across revisions, one changed region, and all changed pixels inside the digit box. Removing just the two revision text objects in memory and rendering again leaves a difference only in the second pair. Text and bounds alone would classify both pairs alike.
 
-This object-removal experiment uses PDFium in the test harness. The macOS report pipeline gets rendered pixels from Quartz and text selections from PDFKit. It has no equivalent object-removal pass. Both workers keep the revision finding on the primary map. The regression also exercises adjacent drawing changes, duplicate revision labels, rotated pages and image-only scans, and follows the finding links in both directions.
+The default comparison keeps both revision findings on the primary map. To exercise the opt-in geometry review with the same PDF test dependencies, run `python Tests/Portable/ignore_text.py /path/to/worker new-output-directory`. The test generates off/on reports for each pair and verifies notices, findings, links, input hashes and saved settings.
 
 ## Windows build
 

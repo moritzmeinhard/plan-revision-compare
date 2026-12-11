@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the optional **Ignore PDF text** geometry review on Mac and Windows. Each supported pair omits ordinary PDF text objects. Complex and scanned pairs use full comparison.
+
 - Before/after excerpts on both platforms use spare space in each pane for surrounding drawing context at the original detail magnification. Every detected finding retains its number and links.
 - Added synthetic report checks for revision digits sharing a finding with an independent vector change, duplicate labels, rotated sheets and scans.
 

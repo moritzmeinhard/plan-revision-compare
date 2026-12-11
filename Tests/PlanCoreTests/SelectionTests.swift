@@ -3,6 +3,19 @@ import XCTest
 @testable import PlanCore
 
 final class SelectionTests: XCTestCase {
+    func testIgnoreTextSettingIsOptInAndRoundTripsIndependently() throws {
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(ReportOptions.self, from: Data(#"{"overlay":false,"includeUnchanged":false}"#.utf8))
+        XCTAssertFalse(old.ignorePDFText)
+        let malformed = try decoder.decode(ReportOptions.self, from: Data(#"{"overlay":false,"includeUnchanged":false,"ignorePDFText":"yes"}"#.utf8))
+        XCTAssertEqual(malformed, old)
+        var enabled = old
+        enabled.ignorePDFText = true
+        XCTAssertEqual(try decoder.decode(ReportOptions.self, from: JSONEncoder().encode(enabled)), enabled)
+        XCTAssertFalse(enabled.overlay)
+        XCTAssertFalse(enabled.includeUnchanged)
+    }
+
     func testInvalidCount() {
         XCTAssertThrowsError(try PlanSelection(paths: ["/tmp/a.pdf"]))
     }

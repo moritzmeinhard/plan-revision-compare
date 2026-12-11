@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import PDFKit
+import PDFiumBridge
 import PlanEngine
 
 struct SheetPage {
@@ -19,6 +20,21 @@ final class PDFSource {
     let url: URL
     let document: PDFDocument
     let sheets: [SheetPage]
+    private static let geometryRuntime: Bool = {
+        let binary = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let folder = binary.deletingLastPathComponent()
+        let runtime = folder.lastPathComponent == "Helpers"
+            ? folder.deletingLastPathComponent().appendingPathComponent("Frameworks") : folder
+        let library = runtime.appendingPathComponent("libpdfium.dylib")
+        return library.withUnsafeFileSystemRepresentation { path in path.map { prc_init($0) != 0 } ?? false }
+    }()
+    private lazy var geometrySource = Self.geometryRuntime ? try? PortablePDF(url) : nil
+
+    func geometry(_ index: Int, matching plane: Plane) -> Plane? {
+        guard let result = geometrySource?.geometry(index), result.width == plane.width,
+              result.height == plane.height else { return nil }
+        return result
+    }
 
     init(_ url: URL) throws {
         self.url = url

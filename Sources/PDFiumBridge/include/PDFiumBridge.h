@@ -15,6 +15,7 @@ void prc_close_page(void *page);
 double prc_width(void *page);
 double prc_height(void *page);
 int prc_large_image(void *page);
+int prc_hide_simple_text(void *page);
 int prc_gray(void *page, int width, int height, uint8_t *destination);
 int prc_label(void *document, int index, uint16_t *destination, size_t capacity);
 int prc_text(void *page, uint16_t *destination, size_t capacity);

@@ -27,11 +27,13 @@ final class PDFReport {
     private let pdf: CGContext
     private var pageNumber = 0
     private var totalPages = 0
+    private let geometryReview: Bool
     private var hasOverview = false
     private var omittedSheets = ""
     private var labels: [String] { selection.labels }
 
-    init(output: URL, selection: PlanSelection, logo: CGImage?) throws {
+    init(output: URL, selection: PlanSelection, logo: CGImage?, geometryReview: Bool = false) throws {
+        self.geometryReview = geometryReview
         self.selection = selection
         self.logo = logo
         var bounds = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
@@ -138,6 +140,7 @@ final class PDFReport {
     private func status(_ entry: ReportEntry) -> String {
         switch entry.status {
         case let .compared(_, regions):
+            if regions.isEmpty && entry.review == .geometry { return "No visible geometry differences" }
             if regions.isEmpty { return entry.scan ? "No apparent differences in scan" : "No visible differences" }
             let noun = regions.count == 1 ? "finding" : "findings"
             return entry.scan
@@ -152,7 +155,7 @@ final class PDFReport {
 
     private func evidence(_ entry: ReportEntry, hatched: Bool = false) -> String {
         guard case let .compared(registration, _) = entry.status else { return "" }
-        var terms: [String] = []
+        var terms = entry.review.evidence
         if registration.partialOverlap {
             terms.append(hatched ? "Hatching: area excluded from comparison" : "Only the overlapping area was compared")
         }
@@ -200,16 +203,23 @@ final class PDFReport {
             if case .excerpts = page { return true }
             return false
         }
+        var comparisonA = rawA, comparisonB = rawB
+        if entry.review == .geometry {
+            guard let ga = a.geometry(sa.index, matching: rawA), let gb = b.geometry(sb.index, matching: rawB)
+            else { throw CompareError.report }
+            comparisonA = ga
+            comparisonB = gb
+        }
         let map = hasMap || hasExcerpts
-            ? ChangeMap.detect(a: rawA.normalized(scan: sa.scan), b: rawB.normalized(scan: sb.scan),
+            ? ChangeMap.detect(a: comparisonA.normalized(scan: sa.scan), b: comparisonB.normalized(scan: sb.scan),
                                registration: registration, scan: entry.scan)
             : nil
         let marking = map.map { ReportMarking($0, scan: entry.scan) }
         var images: (CGImage, CGImage)?
         if hasExcerpts {
-            let warped = rawB.warped(width: rawA.width, height: rawA.height,
+            let warped = comparisonB.warped(width: comparisonA.width, height: comparisonA.height,
                                     by: registration.pose, background: 255).plane
-            guard let imageA = rawA.grayImage(), let imageB = warped.grayImage() else { throw CompareError.report }
+            guard let imageA = comparisonA.grayImage(), let imageB = warped.grayImage() else { throw CompareError.report }
             images = (imageA, imageB)
         }
         let mapName = "plan-\(index + 1)"
@@ -670,6 +680,7 @@ final class PDFReport {
     }
 
     private func closeFooter(x: CGFloat, right: CGFloat, link: PageLink?) {
+        if geometryReview { text(TextReview.warning, x: x, top: 584, size: 7.5) }
         var noteX = x
         if let link {
             text(link.title, x: x, top: 558, size: 8.5, bold: true)

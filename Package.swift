@@ -11,7 +11,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "PlanEngine"),
-        .target(name: "PlanCore", dependencies: ["PlanEngine"], exclude: ["Portable"]),
+        .target(name: "PDFiumBridge"),
+        .target(name: "PlanCore", dependencies: ["PlanEngine", "PDFiumBridge"], exclude: ["Portable"]),
         .executableTarget(name: "PlanWorker", dependencies: ["PlanCore"]),
         .executableTarget(name: "PlanSettings", dependencies: ["PlanCore"]),
         .testTarget(name: "PlanCoreTests", dependencies: ["PlanCore"])
