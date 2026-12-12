@@ -150,8 +150,8 @@ final class PortableReport {
         if excerpts, let marking {
             let aligned = rhs.warped(width: lhs.width, height: lhs.height, by: registration.pose, background: 255).plane
             let images = [Image(gray: lhs), Image(gray: aligned)]
-            for start in stride(from: 0, to: findings.count, by: 2) {
-                try addExcerpts(sheet, findings: findings[start..<min(start + 2, findings.count)],
+            for group in FindingText.detailGroups(findings.map { $0.nativeText?.titleBlock == true }) {
+                try addExcerpts(sheet, findings: group.map { findings[$0] },
                                 images: images, marking: marking, hasMap: hasMap, whole: whole, index: index)
             }
         }
@@ -411,10 +411,11 @@ final class PortableReport {
         return tag(x: x, y: up)
     }
 
-    private func addExcerpts(_ sheet: Sheet, findings: ArraySlice<Finding>, images: [Image],
+    private func addExcerpts(_ sheet: Sheet, findings: [Finding], images: [Image],
                              marking: ReportMarking, hasMap: Bool, whole: Bool, index: Int) throws {
         var page = sheetPage(index)
-        header("Detail Views", subtitle: subtitle(sheet), on: &page)
+        let title = findings.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
+        header(title, subtitle: subtitle(sheet), on: &page)
         let codeX = Self.margin
         let firstX = codeX + 53
         let paneWidth = (Self.contentWidth - 53 - Self.gutter) / 2

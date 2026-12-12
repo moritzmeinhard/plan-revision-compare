@@ -77,6 +77,8 @@ jobs:
           $smokeExit = $LASTEXITCODE
           Write-Host "Native PDF smoke completed in $([int]$elapsed.Elapsed.TotalSeconds) seconds (exit $smokeExit)."
           if ($smokeExit -ne 0) { throw 'Native Windows acceptance tests failed.' }
+          python -u Tests/Portable/review_tools.py (Join-Path $env:RUNNER_TEMP 'PRC-Preview\PlanPortableWorker.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Review tools failed.' }
 
       - name: Assemble licensed English preview ZIP
         shell: pwsh

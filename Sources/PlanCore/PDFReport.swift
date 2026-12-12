@@ -278,7 +278,7 @@ final class PDFReport {
                             linkExcerpts: hasExcerpts, destination: destination, mapName: firstMap ? mapName : nil)
             case let .excerpts(range):
                 guard let images, let marking else { throw CompareError.report }
-                excerpts(entry, list: Array(regions[range]), imageA: images.0, imageB: images.1,
+                excerpts(entry, list: range.map { regions[$0] }, imageA: images.0, imageB: images.1,
                          marking: marking, destination: destination, mapName: hasMap ? mapName : nil,
                          returnPage: returnPage)
             case .fullSheets:
@@ -459,7 +459,8 @@ final class PDFReport {
     private func excerpts(_ entry: ReportEntry, list: [NumberedRegion], imageA: CGImage, imageB: CGImage,
                           marking: ReportMarking, destination: String?, mapName: String?,
                           returnPage: String?) {
-        begin("Detail Views", subtitle: sheetSubtitle(entry), destination: destination)
+        let title = list.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
+        begin(title, subtitle: sheetSubtitle(entry), destination: destination)
         let codeX = Self.margin
         let firstX = codeX + 53
         let paneWidth = (Self.contentWidth - 53 - Self.gutter) / 2
