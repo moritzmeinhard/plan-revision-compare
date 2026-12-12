@@ -5,7 +5,13 @@ import PlanEngine
 public enum PlanComparison {
     public static func run(paths: [String], options: ReportOptions? = nil,
                            settings: ReportSettingsStore = .current) throws -> URL {
-        let selection = try PlanSelection(paths: paths)
+        try FolderComparison.run(paths: paths) { selection in
+            try compare(selection, options: options, settings: settings)
+        }
+    }
+
+    private static func compare(_ selection: PlanSelection, options: ReportOptions?,
+                                settings: ReportSettingsStore) throws -> URL {
         let options = try options ?? settings.loadOptions()
         guard options.hasViews else { throw CompareError.noReportViews }
         let a = try PDFSource(selection.a).indexed()

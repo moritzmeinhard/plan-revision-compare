@@ -65,6 +65,8 @@ def setup(command, expected=True):
     return process
 
 
+folder_key = r"Software\Classes\Directory\shell\PlanRevisionCompareEN"
+assert not registry_value(folder_key, None)
 assert not registry_value(server_key, None) and not registry_value(menu_key, None), "Use a fresh Windows test account"
 verify_class_factory()
 started = monotonic()
@@ -72,6 +74,8 @@ print("Checking per-user registration and removal.", flush=True)
 try:
     assert b"Explorer command registered." in setup("install").stdout
     assert b"Run Uninstall.cmd before updating." in setup("install", expected=False).stderr
+    assert registry_value(folder_key, "ExplorerCommandHandler") == class_id
+    assert registry_value(folder_key, "MultiSelectModel") == "Player"
     assert registry_value(menu_key, "") == "Compare Plan Revisions"
     assert registry_value(menu_key, "OwnerTag") == "PlanRevisionCompare EN Preview"
     assert registry_value(server_key, "OwnerTag") == "PlanRevisionCompare EN Preview"
@@ -82,6 +86,7 @@ try:
 finally:
     removed = setup("uninstall")
 assert b"Explorer command removed." in removed.stdout
+assert not registry_value(folder_key, None)
 assert not registry_value(server_key, None) and not registry_value(menu_key, None)
 print(f"Per-user setup and removal verified in {monotonic() - started:.1f} seconds.", flush=True)
 

@@ -37,6 +37,12 @@ The detail views use the space around each finding to show nearby labels and geo
 - In the full comparison, a detail view can show the old and new wording when native PDF text can be associated with that finding. The app does not infer a value from a scan or from shapes that merely look like text. Check the original drawing before relying on an extracted value.
 - Enable **Export findings CSV** in settings to save an Excel-readable checklist next to the PDF. Finding IDs match the report. Status and Comment are blank for reviewers. If Excel opens everything in one column, use **Data → From Text/CSV** and choose comma as the delimiter.
 
+### Compare folders
+
+Select two sibling folders and use the same command. Open `Index.html` in the new `Folder Comparison` folder next to them. It links to each completed report and lists missing, ambiguous and failed pairs. File A and File B follow alphabetical folder order. The worker considers visible, regular PDFs directly inside each folder. It matches unique names case-insensitively after removing explicit trailing revision tags. Duplicate keys require review. Keep unrelated exports outside the selected folders.
+
+Within each sheet, detail views put confirmed title-block fields last. This requires isolated native revision or issue-date text, stable sheet and scale labels in the lower right, and matching background geometry. All other findings keep their ordinary priority and every finding keeps its original identifier.
+
 ### Report branding
 
 Save an optional **Company name** and **Report footer text** in settings alongside the logo. They are reused on future reports without another prompt. For example, enter your firm name and `Internal review only`. Leave the fields blank to omit them; the app does not assign a copyright or approval status.

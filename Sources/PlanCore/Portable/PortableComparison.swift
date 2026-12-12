@@ -7,7 +7,10 @@ import WinSDK
 
 public enum PortableComparison {
     public static func run(_ paths: [String]) throws -> URL {
-        let selection = try PlanSelection(paths: paths)
+        try FolderComparison.run(paths: paths, compare: compare)
+    }
+
+    private static func compare(_ selection: PlanSelection) throws -> URL {
         let fm = FileManager.default
         let first = try selection.a.resourceValues(forKeys: [.fileResourceIdentifierKey])
         let second = try selection.b.resourceValues(forKeys: [.fileResourceIdentifierKey])

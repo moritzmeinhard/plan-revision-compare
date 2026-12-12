@@ -2,7 +2,7 @@ import Foundation
 
 public enum CompareError: LocalizedError {
     case selectionCount, inputType, sameFolder, repeatedFile, settings, report
-    case noReportViews, noReportContent, findingsCSV
+    case noReportViews, noReportContent, findingsCSV, mixedSelection, emptyFolder
     case unreadable(String)
     case unsupportedPage(Int)
     case write(Int32)
@@ -17,7 +17,9 @@ public enum CompareError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .selectionCount: return "Select exactly two PDF files."
+        case .selectionCount: return "Select exactly two PDFs or two folders."
+        case .mixedSelection: return "Choose two PDF files or two folders together."
+        case .emptyFolder: return "Each folder must contain at least one PDF directly inside it."
         case .inputType: return "Select two regular PDF files."
         case .sameFolder: return "Place both PDF files in the same folder."
         case .repeatedFile: return "Select two different PDF files."
@@ -47,7 +49,15 @@ public struct PlanSelection {
     public let a: URL
     public let b: URL
     public let labels: [String]
-    public var folder: URL { a.deletingLastPathComponent() }
+    public let folder: URL
+
+    init(folderA: URL, folderB: URL, output: URL) {
+        a = folderA
+        b = folderB
+        folder = output
+        labels = ["File A", "File B"]
+        hasChronology = false
+    }
     public let hasChronology: Bool
 
     public init(paths: [String]) throws {
@@ -58,6 +68,7 @@ public struct PlanSelection {
         guard urls[0].deletingLastPathComponent() == urls[1].deletingLastPathComponent() else {
             throw CompareError.sameFolder
         }
+        folder = urls[0].deletingLastPathComponent()
         let sorted = urls.sorted { $0.lastPathComponent < $1.lastPathComponent }
         if let r0 = Self.revision(sorted[0]), let r1 = Self.revision(sorted[1]),
            r0.stem == r1.stem, r0.kind == r1.kind, r0.rank != r1.rank {

@@ -59,6 +59,29 @@ def verify(root):
         assert all("Title Block" not in page for page in content[:-1])
         assert "900" in "".join(content[:-1]) and "FD30" in "".join(content[:-1])
     print("Title block, mixed geometry, dimension, legend and backlinks passed")
+    left, right = root / "Set A", root / "Set B"
+    left.mkdir()
+    right.mkdir()
+    assert "at least one PDF" in run([left, right], settings, False)
+    assert "two folders" in run([left, sources[1]], settings, False)
+    for folder, rev in [(left, 1), (right, 2)]:
+        drawing(folder / "A-101.pdf", rev)
+        drawing(folder / f"Ambiguous REV-{rev}.pdf", rev)
+        drawing(folder / f"Unmatched {rev}.pdf", rev)
+        (folder / "nested").mkdir()
+        drawing(folder / "nested" / "Nested.pdf", rev)
+    drawing(left / "Ambiguous REV-3.pdf", 1)
+    first = run([right, left], settings)
+    initial = first.read_bytes()
+    second = run([left, right], settings)
+    assert first != second and first.read_bytes() == initial == second.read_bytes()
+    html = first.read_text(encoding="utf-8")
+    assert all(value in html for value in ["Only in A", "Only in B", "Ambiguous file names"])
+    assert "Nested" not in html and html.count("href=") == 1
+    from urllib.parse import unquote
+    paired = first.parent / unquote(html.split('href="')[1].split('"')[0])
+    assert "File A" in pages(paired)[0] and check_report(paired) == 5
+    print("Folder index and neutral labels passed")
 
 
 if __name__ == "__main__":
