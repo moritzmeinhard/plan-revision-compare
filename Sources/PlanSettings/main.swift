@@ -50,6 +50,8 @@ private struct ReportSettings: View {
                 Text("Geometry review only. Dimensions, legends, safety notes and revisions may be omitted. Scanned and outlined letters are compared.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Save marked-up copy of After or File B", isOn: $draft.exportMarkupCopy)
+                    .help("Add PDF comments for mapped findings. Check the notes file for skipped sheets.")
                 Toggle("Export findings CSV", isOn: $draft.exportFindingsCSV)
                     .help("Save an editable findings list beside the PDF report.")
                 if !draft.hasViews {

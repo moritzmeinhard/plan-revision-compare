@@ -74,6 +74,7 @@ final class PortableReport {
         let footerLink: FooterLink?
     }
 
+    var markup: MarkupCopy?
     private let file: FileHandle
     private let options: ReportOptions
     private let chronological: Bool
@@ -134,12 +135,14 @@ final class PortableReport {
         let findings = zip(numbers, changes.regions).enumerated().map {
             Finding(number: $0.element.0, pixels: $0.element.1, nativeText: textReadouts[$0.offset])
         }
-        let marking = hasMap || excerpts || (findingsCSV != nil && !findings.isEmpty)
+        let marking = hasMap || excerpts || ((findingsCSV != nil || markup != nil) && !findings.isEmpty)
             ? ReportMarking(changes, scan: sheet.scan) : nil
-        if let findingsCSV, let marking {
+        if let marking, let target = sheet.b, findingsCSV != nil || markup != nil {
             for finding in findings {
-                findingsCSV.append(sheet: sheet.name, finding: finding.code,
-                                   categories: marking.findings(in: finding.pixels), chronological: chronological)
+                let categories = marking.findings(in: finding.pixels)
+                findingsCSV?.append(sheet: sheet.name, finding: finding.code, categories: categories, chronological: chronological)
+                markup?.append(finding.code, box: finding.pixels, categories: categories, page: target.index, target: rhs,
+                               registration: registration, scan: sheet.scan, chronological: chronological)
             }
         }
 
@@ -168,6 +171,7 @@ final class PortableReport {
     }
 
     func addException(_ sheet: Sheet, planes: () throws -> [Plane?]) throws {
+        markup?.skip(sheet.name)
         let index = rows.count
         rows.append(Row(sheet: sheet, firstPage: options.exceptionSheets ? nextPage : nil, findings: 0..<0))
         guard options.exceptionSheets else { return }

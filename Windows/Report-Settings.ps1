@@ -7,14 +7,16 @@ $logo = Join-Path $root 'Report Logo.jpg'
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Plan Revision Compare - PDF Settings'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new(495,565)
+$form.ClientSize = [Drawing.Size]::new(495,598)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.AutoScaleMode = 'Dpi'
 $keys = @('overview','overlay','excerpts','differencesOnly','fullSheets','exceptionSheets','includeUnchanged','ignorePDFText','exportFindingsCSV')
 $labels = @('Overview','Overlay','Detail Views (Before and After)','Differences Only',
             'Full Sheets Side by Side','Unmatched or Unaligned Sheets','Show Unchanged Sheets','Ignore PDF text','Export findings CSV')
-$defaults = @($true,$true,$true,$false,$false,$true,$false,$false,$false)
+$keys += 'exportMarkupCopy'
+$labels += 'Save marked-up copy of After or File B'
+$defaults = @($true,$true,$true,$false,$false,$true,$false,$false,$false,$false)
 try {
     $settings = if (Test-Path -LiteralPath $json) { Get-Content -Raw -Encoding UTF8 -LiteralPath $json | ConvertFrom-Json } else { $null }
 } catch {
@@ -29,7 +31,8 @@ for ($i=0; $i -lt $keys.Count; $i++) {
     if ($keys[$i] -eq 'exportFindingsCSV') { $check.Location = [Drawing.Point]::new(24,330) }
     $check.AutoSize = $true
     $v = if ($null -ne $settings) { $settings.($keys[$i]) } else { $null }
-    $check.Checked = if ($keys[$i] -in @('ignorePDFText','exportFindingsCSV')) { ($v -is [bool]) -and $v } elseif ($null -ne $v) { [bool]$v } else { $defaults[$i] }
+    if ($keys[$i] -eq 'exportMarkupCopy') { $check.Location = [Drawing.Point]::new(24,508) }
+    $check.Checked = if ($keys[$i] -in @('ignorePDFText','exportFindingsCSV','exportMarkupCopy')) { ($v -is [bool]) -and $v } elseif ($null -ne $v) { [bool]$v } else { $defaults[$i] }
     $form.Controls.Add($check)
     $checks += $check
 }
@@ -87,7 +90,7 @@ function BrandingField([string]$title, [int]$y, [int]$limit, $value) {
 }
 $company = BrandingField 'Company name (optional)' 435 60 $settings.companyName
 $footer = BrandingField 'Report footer text (optional)' 467 120 $settings.reportFooterText
-$save = Button 'Save' 355 514 112
+$save = Button 'Save' 355 548 112
 $form.AcceptButton = $save
 $save.Add_Click({
     $pending = $null

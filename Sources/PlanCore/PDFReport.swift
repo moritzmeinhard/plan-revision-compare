@@ -29,6 +29,7 @@ final class PDFReport {
     private var totalPages = 0
     private let geometryReview: Bool
     private let brandingLine: String
+    var markup: MarkupCopy?
     private var hasOverview = false
     private var omittedSheets = ""
     private var labels: [String] { selection.labels }
@@ -82,10 +83,11 @@ final class PDFReport {
             let entry = entries[index]
             switch entry.status {
             case let .compared(registration, regions):
-                guard !pages.isEmpty || (findingsCSV != nil && !regions.isEmpty) else { continue }
+                guard !pages.isEmpty || ((findingsCSV != nil || markup != nil) && !regions.isEmpty) else { continue }
                 try comparison(entry, a: a, b: b, registration: registration,
                                regions: regions, pages: pages, index: index, findingsCSV: findingsCSV)
             default:
+                markup?.skip(entry.name)
                 if !pages.isEmpty { try diagnostic(entry, a: a, b: b, destination: section(index)) }
             }
         }
@@ -226,7 +228,7 @@ final class PDFReport {
     private func comparison(_ entry: ReportEntry, a: PDFSource, b: PDFSource,
                             registration: Registration, regions: [NumberedRegion],
                             pages: [ReportContent.SheetPage], index: Int, findingsCSV: FindingsCSV?) throws {
-        if pages == [.fullSheets] && (findingsCSV == nil || regions.isEmpty) {
+        if pages == [.fullSheets] && ((findingsCSV == nil && markup == nil) || regions.isEmpty) {
             try originalPages("Full Sheets", entry: entry, a: a, b: b, destination: section(index))
             return
         }
@@ -245,16 +247,18 @@ final class PDFReport {
             comparisonA = ga
             comparisonB = gb
         }
-        let map = hasMap || hasExcerpts || (findingsCSV != nil && !regions.isEmpty)
+        let map = hasMap || hasExcerpts || ((findingsCSV != nil || markup != nil) && !regions.isEmpty)
             ? ChangeMap.detect(a: comparisonA.normalized(scan: sa.scan), b: comparisonB.normalized(scan: sb.scan),
                                registration: registration, scan: entry.scan)
             : nil
         let marking = map.map { ReportMarking($0, scan: entry.scan) }
-        if let findingsCSV, let marking {
+        if let marking, findingsCSV != nil || markup != nil {
             for region in regions {
-                findingsCSV.append(sheet: entry.name, finding: region.code,
-                                   categories: marking.findings(in: region.pixels),
-                                   chronological: selection.hasChronology)
+                let categories = marking.findings(in: region.pixels)
+                findingsCSV?.append(sheet: entry.name, finding: region.code, categories: categories,
+                                    chronological: selection.hasChronology)
+                markup?.append(region.code, box: region.pixels, categories: categories, page: sb.index, target: rawB,
+                               registration: registration, scan: entry.scan, chronological: selection.hasChronology)
             }
         }
         var images: (CGImage, CGImage)?

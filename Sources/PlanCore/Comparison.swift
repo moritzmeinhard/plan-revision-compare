@@ -26,13 +26,16 @@ public enum PlanComparison {
         guard content.hasPages else { throw CompareError.noReportContent }
         let logo = settings.loadLogo()
         let findingsCSV = options.exportFindingsCSV ? FindingsCSV() : nil
+        let markup = options.exportMarkupCopy ? MarkupCopy() : nil
         let report = try SafeExport.write(in: selection.folder) { output in
-            let count = try PDFReport(output: output, selection: selection, logo: logo, geometryReview: options.ignorePDFText,
-                                     brandingLine: options.reportBrandingLine)
-                .write(a: a, b: b, entries: entries, content: content, findingsCSV: findingsCSV)
+            let renderer = try PDFReport(output: output, selection: selection, logo: logo, geometryReview: options.ignorePDFText,
+                                         brandingLine: options.reportBrandingLine)
+            renderer.markup = markup
+            let count = try renderer.write(a: a, b: b, entries: entries, content: content, findingsCSV: findingsCSV)
             guard PDFDocument(url: output)?.pageCount == count else { throw CompareError.report }
         }
         _ = try findingsCSV?.write(beside: report)
+        try markup?.write(selection.b, beside: report, chronological: selection.hasChronology, available: PDFSource.geometryRuntime)
         return report
     }
 }

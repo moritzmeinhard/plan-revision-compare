@@ -43,6 +43,10 @@ Select two sibling folders and use the same command. Open `Index.html` in the ne
 
 Within each sheet, detail views put confirmed title-block fields last. This requires isolated native revision or issue-date text, stable sheet and scale labels in the lower right, and matching background geometry. All other findings keep their ordinary priority and every finding keeps its original identifier.
 
+### PDF comments
+
+Enable **Save marked-up copy of After or File B** to create a separate PDF with square annotations. Each comment identifies the finding and its change type. With unknown order the copy uses File B. The worker skips scans, uncertain pairs and partially aligned pages and lists skipped items in a text file beside the report. Signed or encrypted files cannot be exported as marked copies.
+
 ### Report branding
 
 Save an optional **Company name** and **Report footer text** in settings alongside the logo. They are reused on future reports without another prompt. For example, enter your firm name and `Internal review only`. Leave the fields blank to omit them; the app does not assign a copyright or approval status.

@@ -20,7 +20,7 @@ final class PDFSource {
     let url: URL
     let document: PDFDocument
     let sheets: [SheetPage]
-    private static let geometryRuntime: Bool = {
+    static let geometryRuntime: Bool = {
         let binary = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
         let folder = binary.deletingLastPathComponent()
         let runtime = folder.lastPathComponent == "Helpers"

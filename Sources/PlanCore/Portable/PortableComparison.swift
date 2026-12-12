@@ -49,10 +49,12 @@ public enum PortableComparison {
         try Data().write(to: temporary, options: .withoutOverwriting)
         defer { try? fm.removeItem(at: temporary) }
         let findingsCSV = options.exportFindingsCSV ? FindingsCSV() : nil
-        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y, matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV)
+        let markup = options.exportMarkupCopy ? MarkupCopy() : nil
+        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y, matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV, markup: markup)
         try PortablePDF.validateReport(temporary, pageCount: count)
         let report = try publish(temporary, in: selection.folder)
         _ = try findingsCSV?.write(beside: report)
+        try markup?.write(selection.b, beside: report, chronological: selection.hasChronology, available: true)
         return report
     }
 
@@ -92,9 +94,10 @@ public enum PortableComparison {
 
     private static func write(url: URL, selection: PlanSelection, options: ReportOptions,
                               a: PortablePDF, b: PortablePDF, x: [PortableSheet], y: [PortableSheet],
-                              matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?) throws -> Int {
+                              matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?, markup: MarkupCopy?) throws -> Int {
         let report = try PortableReport(url, selection: selection, options: options,
                                         sheetCount: matches.count, logo: logo)
+        report.markup = markup
         var nextFinding = 1
         for match in matches {
             switch match {

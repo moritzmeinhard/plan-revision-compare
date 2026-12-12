@@ -1,4 +1,5 @@
 """End-to-end review tools. All documents and settings live in the test directory."""
+import ctypes
 import hashlib
 import json
 import os
@@ -82,6 +83,38 @@ def verify(root):
     paired = first.parent / unquote(html.split('href="')[1].split('"')[0])
     assert "File A" in pages(paired)[0] and check_report(paired) == 5
     print("Folder index and neutral labels passed")
+    assert not list(root.glob("*Markups*"))
+    (settings / "Report.json").write_text(json.dumps({"exportMarkupCopy": True, "exportFindingsCSV": True}))
+    before = [hashlib.sha256(path.read_bytes()).digest() for path in sources]
+    report = run(sources, settings)
+    marked = root / (report.stem + " - After Markups.pdf")
+    assert marked.exists(), list(root.iterdir())
+    assert (root / (report.stem + " - Findings.csv")).is_file()
+    raw = pdfium.raw
+    identifiers = set()
+    with pdfium.PdfDocument(marked) as document:
+        page = document[0]
+        for index in range(raw.FPDFPage_GetAnnotCount(page.raw)):
+            annotation = raw.FPDFPage_GetAnnot(page.raw, index)
+            try:
+                assert raw.FPDFAnnot_GetSubtype(annotation) == raw.FPDF_ANNOT_SQUARE
+                label = (ctypes.c_ushort * 100)()
+                size = raw.FPDFAnnot_GetStringValue(annotation, b"Contents", label, ctypes.sizeof(label))
+                message = bytes(label)[:size-2].decode("utf-16-le")
+                identifiers.add(message.split()[0])
+                rect = raw.FS_RECTF()
+                assert raw.FPDFAnnot_GetRect(annotation, ctypes.byref(rect))
+                colors = [ctypes.c_uint() for _ in range(4)]
+                assert raw.FPDFAnnot_GetColor(annotation, 0, *[ctypes.byref(c) for c in colors])
+                expected = {"Removed": (239,36,0), "Added": (46,180,1), "Changed": (255,217,0)}
+                assert tuple(c.value for c in colors[:3]) == expected[message.split()[-1]]
+                if message.startswith("F04 "):
+                    assert rect.left < 548 < rect.right and rect.bottom < 60 < rect.top, rect
+            finally:
+                raw.FPDFPage_CloseAnnot(annotation)
+    assert identifiers == {"F01", "F02", "F03", "F04", "F05"}, identifiers
+    assert before == [hashlib.sha256(path.read_bytes()).digest() for path in sources]
+    print("Markup coordinates, colors, IDs, CSV and source integrity passed")
 
 
 if __name__ == "__main__":

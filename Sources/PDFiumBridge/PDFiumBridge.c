@@ -82,6 +82,26 @@ API(int, FPDFPageObj_SetIsActive, (handle,int));
 API(handle, FPDFTextObj_GetFont, (handle));
 API(int, FPDFFont_GetFontData, (handle,void *,size_t,size_t *));
 
+#include <string.h>
+typedef struct { float left, top, right, bottom; } Rect;
+typedef struct Writer {
+    int version;
+    int (*write)(struct Writer *, const void *, unsigned long);
+    uint8_t *data;
+    size_t size, capacity;
+} Writer;
+API(int, FPDF_DeviceToPage, (handle,int,int,int,int,int,int,int,double *,double *));
+API(handle, FPDFPage_CreateAnnot, (handle,int));
+API(void, FPDFPage_CloseAnnot, (handle));
+API(int, FPDFAnnot_SetRect, (handle,const Rect *));
+API(int, FPDFAnnot_SetBorder, (handle,float,float,float));
+API(int, FPDFAnnot_SetColor, (handle,int,unsigned,unsigned,unsigned,unsigned));
+API(int, FPDFAnnot_SetStringValue, (handle,const char *,const uint16_t *));
+API(int, FPDFAnnot_SetFlags, (handle,int));
+API(int, FPDF_GetSecurityHandlerRevision, (handle));
+API(int, FPDF_GetSignatureCount, (handle));
+API(int, FPDF_SaveAsCopy, (handle,Writer *,unsigned long));
+
 int prc_init(const char *path) {
     if (pdfium) return 1;
 #ifdef _WIN32
@@ -106,6 +126,10 @@ int prc_init(const char *path) {
     LOAD(FPDFPageObj_GetClipPath); LOAD(FPDFClipPath_CountPaths); LOAD(FPDFTextObj_GetTextRenderMode);
     LOAD(FPDFPageObj_GetFillColor); LOAD(FPDFPageObj_SetIsActive);
     LOAD(FPDFTextObj_GetFont); LOAD(FPDFFont_GetFontData);
+    LOAD(FPDF_DeviceToPage); LOAD(FPDFPage_CreateAnnot); LOAD(FPDFPage_CloseAnnot);
+    LOAD(FPDFAnnot_SetRect); LOAD(FPDFAnnot_SetBorder); LOAD(FPDFAnnot_SetColor);
+    LOAD(FPDFAnnot_SetStringValue); LOAD(FPDFAnnot_SetFlags); LOAD(FPDF_SaveAsCopy);
+    LOAD(FPDF_GetSignatureCount); LOAD(FPDF_GetSecurityHandlerRevision);
 #undef LOAD
     // Readouts are optional for older versions of the renderer.
     *(void **)(&FPDFTextObj_GetText) = (void *)symbol("FPDFTextObj_GetText");
@@ -126,6 +150,50 @@ void *prc_document(const void *contents, size_t length) {
     return FPDF_LoadMemDocument64(contents, length, NULL);
 }
 void prc_close_document(void *doc) { FPDF_CloseDocument(doc); }
+
+int prc_mark(void *page, int width, int height, const int32_t *box, const uint16_t *text, const uint8_t *color) {
+    double x0, y0, x1, y1;
+    if (!FPDF_DeviceToPage(page,0,0,width,height,0,box[0],box[1],&x0,&y0) ||
+        !FPDF_DeviceToPage(page,0,0,width,height,0,box[2],box[3],&x1,&y1) ||
+        !isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1)) return 0;
+    Rect rect = {(float)fmin(x0,x1), (float)fmax(y0,y1), (float)fmax(x0,x1), (float)fmin(y0,y1)};
+    if (rect.left >= rect.right || rect.bottom >= rect.top) return 0;
+    handle annotation = FPDFPage_CreateAnnot(page, 5);
+    if (!annotation) return 0;
+    int success = FPDFAnnot_SetRect(annotation,&rect) &&
+        FPDFAnnot_SetBorder(annotation,0,0,1.5f) &&
+        FPDFAnnot_SetColor(annotation,0,color[0],color[1],color[2],255) &&
+        FPDFAnnot_SetStringValue(annotation,"Contents",text) && FPDFAnnot_SetFlags(annotation,4);
+    FPDFPage_CloseAnnot(annotation);
+    return success;
+}
+
+static int append_block(Writer *writer, const void *data, unsigned long length) {
+    if (length > 512u * 1024 * 1024 - writer->size) return 0;
+    size_t needed = writer->size + length;
+    if (needed > writer->capacity) {
+        size_t capacity = needed + needed / 4;
+        void *buffer = realloc(writer->data, capacity);
+        if (!buffer) return 0;
+        writer->data = buffer;
+        writer->capacity = capacity;
+    }
+    memcpy(writer->data + writer->size, data, length);
+    writer->size = needed;
+    return 1;
+}
+
+uint8_t *prc_copy(void *document, size_t *size) {
+    if (FPDF_GetSecurityHandlerRevision(document) != -1 || FPDF_GetSignatureCount(document) != 0) return NULL;
+    Writer writer = {1, append_block, NULL, 0, 0};
+    if (!FPDF_SaveAsCopy(document, &writer, 2)) {
+        free(writer.data);
+        return NULL;
+    }
+    *size = writer.size;
+    return writer.data;
+}
+void prc_free(void *memory) { free(memory); }
 int prc_pages(void *doc) { return FPDF_GetPageCount(doc); }
 void *prc_page(void *doc, int i) { return FPDF_LoadPage(doc, i); }
 void prc_close_page(void *p) { FPDF_ClosePage(p); }

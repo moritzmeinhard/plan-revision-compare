@@ -22,6 +22,7 @@ public struct ReportOptions: Codable, Equatable {
     public var includeUnchanged: Bool
     public var ignorePDFText = false
     public var exportFindingsCSV = false
+    public var exportMarkupCopy = false
     public var companyName = ""
     public var reportFooterText = ""
 
@@ -72,7 +73,7 @@ public struct ReportOptions: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case overview, overlay, excerpts, differencesOnly, fullSheets, exceptionSheets, includeUnchanged, ignorePDFText, exportFindingsCSV
-        case companyName, reportFooterText
+        case companyName, reportFooterText, exportMarkupCopy
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,6 +90,7 @@ public struct ReportOptions: Codable, Equatable {
         )
         ignorePDFText = (try? values.decode(Bool.self, forKey: .ignorePDFText)) ?? false
         exportFindingsCSV = (try? values.decode(Bool.self, forKey: .exportFindingsCSV)) ?? false
+        exportMarkupCopy = (try? values.decode(Bool.self, forKey: .exportMarkupCopy)) ?? false
         companyName = Self.brandingField((try? values.decode(String.self, forKey: .companyName)) ?? "",
                                          limit: Self.companyNameLimit)
         reportFooterText = Self.brandingField((try? values.decode(String.self, forKey: .reportFooterText)) ?? "",

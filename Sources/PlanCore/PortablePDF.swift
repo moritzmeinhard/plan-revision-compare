@@ -56,6 +56,23 @@ final class PortablePDF {
         return try body(page)
     }
 
+    func addMarks(_ marks: [MarkupCopy.Mark], page index: Int) throws {
+        try withPage(index) { page in
+            for mark in marks {
+                let message = Array(mark.message.utf16) + [0]
+                guard prc_mark(page, Int32(mark.width), Int32(mark.height), mark.bounds, message, mark.color) == 1
+                else { throw CompareError.report }
+            }
+        }
+    }
+
+    func annotatedData() throws -> Data {
+        var length = 0
+        guard let buffer = prc_copy(document, &length) else { throw CompareError.report }
+        defer { prc_free(buffer) }
+        return Data(bytes: buffer, count: length)
+    }
+
     func index() throws -> [PortableSheet] {
         try (0..<count).map { i in
             try withPage(i) { page in

@@ -7,6 +7,9 @@ int prc_init(const char *absolute_library);
 // Same-volume, no-replace rename. Returns zero on success or the Win32 error.
 uint32_t prc_publish(const char *temporary, const char *destination);
 #endif
+int prc_mark(void *page, int width, int height, const int32_t *bounds, const uint16_t *text, const uint8_t *color);
+uint8_t *prc_copy(void *document, size_t *size);
+void prc_free(void *memory);
 void *prc_document(const void *contents, size_t length);
 void prc_close_document(void *document);
 int prc_pages(void *document);
