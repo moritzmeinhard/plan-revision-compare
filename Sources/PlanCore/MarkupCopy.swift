@@ -23,9 +23,9 @@ final class MarkupCopy {
             [box.y0, box.y1].map { y in inverse.point(Double(x), Double(y)) }
         }
         let width = target.width, height = target.height
-        guard !scan, !registration.partialOverlap, !categories.isEmpty,
+        guard !scan, !registration.manual, !registration.partialOverlap, !categories.isEmpty,
               corners.allSatisfy({ $0.x >= 0 && $0.x <= Double(width) && $0.y >= 0 && $0.y <= Double(height) }) else {
-            skipped.append("\(code) · page \(page + 1) · scan, partial coverage or uncertain position")
+            skipped.append("\(code) · page \(page + 1) · scan, manual alignment, partial coverage or uncertain position")
             return
         }
         let xs = corners.map(\.x), ys = corners.map(\.y)

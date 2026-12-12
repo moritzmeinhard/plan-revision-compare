@@ -122,6 +122,19 @@ final class ComparisonTests: XCTestCase {
         }
     }
 
+    func testManualAlignmentMapsTwoLandmarksAndRejectsDegeneratePairs() throws {
+        let plane = Plane(width: 100, height: 100, pixels: Array(repeating: 255, count: 10000))
+        let points = [0.2, 0.2, 0.2, 0.8, 0.25, 0.75, 0.75, 0.75]
+        let result = try XCTUnwrap(RegistrationSearch.manual(plane, plane, points: points))
+        XCTAssertTrue(result.manual)
+        XCTAssertEqual(result.pose.scale, 1.2, accuracy: 1e-8)
+        let mapped = result.pose.point(50, 50)
+        XCTAssertEqual(mapped.x, 50, accuracy: 1e-8)
+        XCTAssertEqual(mapped.y, 50, accuracy: 1e-8)
+        XCTAssertNil(RegistrationSearch.manual(plane, plane, points: Array(repeating: 0.5, count: 8)))
+        XCTAssertNil(RegistrationSearch.manual(plane, plane, points: [.nan] + points.dropFirst()))
+    }
+
     func testMovedRotatedScaledAndCropped() throws {
         let a = try write("Test REV-A", [Sheet(7)])
         var changed = Sheet(7)

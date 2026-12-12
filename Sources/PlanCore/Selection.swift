@@ -3,6 +3,7 @@ import Foundation
 public enum CompareError: LocalizedError {
     case selectionCount, inputType, sameFolder, repeatedFile, settings, report
     case noReportViews, noReportContent, findingsCSV, mixedSelection, emptyFolder
+    case alignment, noRepair
     case unreadable(String)
     case unsupportedPage(Int)
     case write(Int32)
@@ -20,6 +21,8 @@ public enum CompareError: LocalizedError {
         case .selectionCount: return "Select exactly two PDFs or two folders."
         case .mixedSelection: return "Choose two PDF files or two folders together."
         case .emptyFolder: return "Each folder must contain at least one PDF directly inside it."
+        case .alignment: return "Check the selected files and pick two matching points far apart on each sheet."
+        case .noRepair: return "No further matched sheet pairs need alignment repair."
         case .inputType: return "Select two regular PDF files."
         case .sameFolder: return "Place both PDF files in the same folder."
         case .repeatedFile: return "Select two different PDF files."

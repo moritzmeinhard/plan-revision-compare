@@ -3,8 +3,10 @@ import Foundation
 import PlanCore
 
 do {
-    let output = try PlanComparison.run(paths: Array(CommandLine.arguments.dropFirst()))
-    print(output.path)
+    let args = Array(CommandLine.arguments.dropFirst())
+    if try !AlignmentCommand.execute(args, preview: PlanComparison.preview, repair: PlanComparison.repair) {
+        print(try PlanComparison.run(paths: args).path)
+    }
 } catch {
     let message = CompareError.diagnostic(for: error)
     FileHandle.standardError.write(Data((message + "\n").utf8))

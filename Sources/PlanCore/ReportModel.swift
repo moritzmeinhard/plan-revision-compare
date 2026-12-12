@@ -32,7 +32,8 @@ struct NumberedRegion {
 enum ReportAnalysis {
     static let resolution = 2304
 
-    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch], ignoreText: Bool = false, includeTextReadouts: Bool = true) throws -> [ReportEntry] {
+    static func analyze(a: PDFSource, b: PDFSource, matches: [SheetMatch], ignoreText: Bool = false,
+                        includeTextReadouts: Bool = true, selection: PlanSelection, repair: ManualAlignment?) throws -> [ReportEntry] {
         var next = 1
         return try matches.map { match in
             switch match {
@@ -53,8 +54,11 @@ enum ReportAnalysis {
                 let equal = rawA.width == rawB.width && rawA.height == rawB.height && rawA.pixels == rawB.pixels
                 let anchorsA = review == .geometry ? originalA.normalized(scan: false) : inkA
                 let anchorsB = review == .geometry ? originalB.normalized(scan: false) : inkB
-                let registration = equal ? .identity : RegistrationSearch.register(anchorsA, anchorsB, scan: scan) {
+                var registration = equal ? .identity : RegistrationSearch.register(anchorsA, anchorsB, scan: scan) {
                     VisionRegistration.proposals(a: anchorsA, b: anchorsB)
+                }
+                if let repair {
+                    registration = try repair.apply(selection, i: i, j: j, a: originalA, b: originalB, automatic: registration)
                 }
                 guard let registration else {
                     return ReportEntry(a: sa, b: sb, byLabel: byLabel, status: .unaligned)

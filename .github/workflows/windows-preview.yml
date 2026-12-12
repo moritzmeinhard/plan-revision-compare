@@ -79,6 +79,10 @@ jobs:
           if ($smokeExit -ne 0) { throw 'Native Windows acceptance tests failed.' }
           python -u Tests/Portable/review_tools.py (Join-Path $env:RUNNER_TEMP 'PRC-Preview\PlanPortableWorker.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Review tools failed.' }
+          $parseErrors = $null
+          $settings = (Resolve-Path Windows/Report-Settings.ps1).Path
+          $null = [Management.Automation.Language.Parser]::ParseFile($settings, [ref]$null, [ref]$parseErrors)
+          if ($parseErrors) { throw ($parseErrors -join [Environment]::NewLine) }
 
       - name: Assemble licensed English preview ZIP
         shell: pwsh

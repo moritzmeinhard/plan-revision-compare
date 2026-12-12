@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Group verified title-block fields at the end of each sheet's detail views.
+- Compare two sibling folders from Finder or Explorer and open the local HTML index.
+- Optionally save an annotated copy of the newer file or File B.
+- Repair an uncertain sheet alignment once with two pairs of corresponding points in settings.
+
 - Prioritize sheets needing a coverage or alignment check in the PDF overview.
 - Show directly attributable before/after PDF text in detail views.
 - Add an optional findings CSV with editable status and comment columns.

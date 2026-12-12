@@ -7,16 +7,44 @@ import WinSDK
 
 public enum PortableComparison {
     public static func run(_ paths: [String]) throws -> URL {
-        try FolderComparison.run(paths: paths, compare: compare)
+        try FolderComparison.run(paths: paths) { try compare($0) }
     }
 
-    private static func compare(_ selection: PlanSelection) throws -> URL {
+    public static func preview(paths: [String], start: Int) throws -> AlignmentPreview {
+        let selection = try PlanSelection(paths: paths)
+        _ = try initialize()
+        let a = try PortablePDF(selection.a), b = try PortablePDF(selection.b)
+        let x = try a.index(), y = try b.index()
+        return try ManualAlignment.preview(selection: selection,
+            matches: SheetMatcher.match(x.map(\.descriptor), y.map(\.descriptor)), start: start,
+            render: { i, j, edge in (try a.render(i, edge: edge), try b.render(j, edge: edge)) },
+            scan: { (x[$0].scan, y[$1].scan) }, proposals: { _, _ in [] })
+    }
+
+    public static func repair(paths: [String], token: String, points: [Double]) throws -> URL {
+        try compare(PlanSelection(paths: paths), repair: ManualAlignment(token: token, points: points))
+    }
+
+    private static func compare(_ selection: PlanSelection, repair: ManualAlignment? = nil) throws -> URL {
         let fm = FileManager.default
         let first = try selection.a.resourceValues(forKeys: [.fileResourceIdentifierKey])
         let second = try selection.b.resourceValues(forKeys: [.fileResourceIdentifierKey])
         if let a = first.fileResourceIdentifier as? NSObject, let b = second.fileResourceIdentifier as? NSObject,
            a.isEqual(b) { throw CompareError.repeatedFile }
 
+        let (options, settingsURL) = try initialize()
+        let a = try PortablePDF(selection.a), b = try PortablePDF(selection.b)
+        let x = try a.index(), y = try b.index()
+        let identical = x.count == y.count && fm.contentsEqual(atPath: selection.a.path, andPath: selection.b.path)
+        let matches = identical ? x.indices.map { SheetMatch.pair(a: $0, b: $0, byLabel: false) }
+            : SheetMatcher.match(x.map(\.descriptor), y.map(\.descriptor))
+        let selected = try repair?.selected(matches) ?? matches
+        return try export(selection, a: a, b: b, x: x, y: y, matches: selected, options: options,
+                          settingsURL: settingsURL, repair: repair)
+    }
+
+    private static func initialize() throws -> (ReportOptions, URL?) {
+        let fm = FileManager.default
         let env = ProcessInfo.processInfo.environment
         #if os(Windows)
         let runtime = "pdfium.dll"
@@ -39,18 +67,21 @@ public enum PortableComparison {
         #endif
         guard library.withUnsafeFileSystemRepresentation({ $0.map { prc_init($0) } ?? 0 }) != 0
         else { throw CompareError.pdfLibrary }
+        return (options, settingsURL)
+    }
 
-        let a = try PortablePDF(selection.a), b = try PortablePDF(selection.b)
-        let x = try a.index(), y = try b.index()
-        let identical = x.count == y.count && fm.contentsEqual(atPath: selection.a.path, andPath: selection.b.path)
-        let matches = identical ? x.indices.map { SheetMatch.pair(a: $0, b: $0, byLabel: false) }
-            : SheetMatcher.match(x.map(\.descriptor), y.map(\.descriptor))
+    private static func export(_ selection: PlanSelection, a: PortablePDF, b: PortablePDF,
+                               x: [PortableSheet], y: [PortableSheet], matches: [SheetMatch],
+                               options: ReportOptions, settingsURL: URL?, repair: ManualAlignment?) throws -> URL {
+        let fm = FileManager.default
         let temporary = selection.folder.appendingPathComponent(".Plan Comparison-\(UUID().uuidString).tmp")
         try Data().write(to: temporary, options: .withoutOverwriting)
         defer { try? fm.removeItem(at: temporary) }
         let findingsCSV = options.exportFindingsCSV ? FindingsCSV() : nil
         let markup = options.exportMarkupCopy ? MarkupCopy() : nil
-        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y, matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV, markup: markup)
+        let count = try write(url: temporary, selection: selection, options: options, a: a, b: b, x: x, y: y,
+                              matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV,
+                              markup: markup, repair: repair)
         try PortablePDF.validateReport(temporary, pageCount: count)
         let report = try publish(temporary, in: selection.folder)
         _ = try findingsCSV?.write(beside: report)
@@ -94,7 +125,8 @@ public enum PortableComparison {
 
     private static func write(url: URL, selection: PlanSelection, options: ReportOptions,
                               a: PortablePDF, b: PortablePDF, x: [PortableSheet], y: [PortableSheet],
-                              matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?, markup: MarkupCopy?) throws -> Int {
+                              matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?, markup: MarkupCopy?,
+                              repair: ManualAlignment?) throws -> Int {
         let report = try PortableReport(url, selection: selection, options: options,
                                         sheetCount: matches.count, logo: logo)
         report.markup = markup
@@ -117,8 +149,12 @@ public enum PortableComparison {
                     && comparisonA.pixels == comparisonB.pixels
                 let anchorsA = review == .geometry ? lhs.normalized(scan: false) : inkA
                 let anchorsB = review == .geometry ? rhs.normalized(scan: false) : inkB
-                guard let registration = identical ? Registration.identity
-                        : RegistrationSearch.register(anchorsA, anchorsB, scan: scan, proposals: { [] }) else {
+                var registration = identical ? Registration.identity
+                    : RegistrationSearch.register(anchorsA, anchorsB, scan: scan, proposals: { [] })
+                if let repair {
+                    registration = try repair.apply(selection, i: i, j: j, a: lhs, b: rhs, automatic: registration)
+                }
+                guard let registration else {
                     try report.addException(.init(a: pa, b: pb, status: .unaligned)) { [lhs, rhs] }
                     continue
                 }

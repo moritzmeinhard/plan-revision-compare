@@ -43,9 +43,15 @@ Select two sibling folders and use the same command. Open `Index.html` in the ne
 
 Within each sheet, detail views put confirmed title-block fields last. This requires isolated native revision or issue-date text, stable sheet and scale labels in the lower right, and matching background geometry. All other findings keep their ordinary priority and every finding keeps its original identifier.
 
+### Repair an uncertain alignment
+
+For a matched sheet marked **Alignment uncertain**, open settings and choose **Repair alignment…**. Select the same two original PDFs from one folder. Use **Next uncertain pair** to move through a set. Choose two widely spaced fixed landmarks in the first drawing, then the corresponding two in the same order in the second drawing. Use **Reset points** or **Cancel** to start over or leave.
+
+**Compare this pair** writes a new report for the displayed pages using the saved views. The alignment applies translation, rotation and uniform scale. Check the overlay against another landmark. Two points alone cannot validate a match. The report identifies manual alignment and subsequent comparisons start fresh. Resolve ambiguous sheet identity separately before alignment.
+
 ### PDF comments
 
-Enable **Save marked-up copy of After or File B** to create a separate PDF with square annotations. Each comment identifies the finding and its change type. With unknown order the copy uses File B. The worker skips scans, uncertain pairs and partially aligned pages and lists skipped items in a text file beside the report. Signed or encrypted files cannot be exported as marked copies.
+Enable **Save marked-up copy of After or File B** to create a separate PDF with square annotations. Each comment identifies the finding and its change type. With unknown order the copy uses File B. The worker skips scans, manually aligned sheets, uncertain pairs and partially aligned pages and lists skipped items in a text file beside the report. Signed or encrypted files cannot be exported as marked copies.
 
 ### Report branding
 

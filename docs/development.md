@@ -45,6 +45,12 @@ Use native x64 Developer PowerShell for Visual Studio 2022, Swift 6.2.3 and the 
 
 The [launch verification workflow](../.github/workflows/windows-preview.yml) runs on pushes to `main` or `launch-verification` and can also be started manually. On a private repository the workflow artifact is available to people with repository access. A successful run offers the exact tested Windows ZIP, its SHA-256 checksum and a synthetic sample report. The workflow does not create GitHub Releases. Test the classic Explorer menu separately on a clean Windows 11 x64 desktop.
 
+## Review tools
+
+Run `python Tests/Portable/review_tools.py /absolute/path/to/worker` against the packaged worker on either platform with the PDF test dependencies. On Windows the workflow runs it after the main worker smoke test. The tests inspect title-block attribution, indexed folder results, annotations in PDF coordinates and a single-sheet repair. The staged Mac app includes the required PDFium runtime. The packaged Explorer command uses an additional per-user Directory shell entry. Check both file and folder registrations after installation and removal on a disposable account.
+
+The repair previews and point coordinates are transient. Worker commands `--alignment-preview` and `--alignment-apply` use the same rendered page coordinates as the comparison. A checksum of both paths and page rasters guards against stale selections. Each segment must span at least 10% of its page diagonal, with at least 54% estimated frame overlap after transformation. Verify actual clicks, cancellation and reset on each desktop.
+
 ## Release checklist
 
 - Build the ZIPs from the release commit and verify their checksums. Test Finder and Explorer with the exact packaged builds on the target operating systems.

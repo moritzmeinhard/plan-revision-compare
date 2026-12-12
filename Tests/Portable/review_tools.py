@@ -115,6 +115,44 @@ def verify(root):
     assert identifiers == {"F01", "F02", "F03", "F04", "F05"}, identifiers
     assert before == [hashlib.sha256(path.read_bytes()).digest() for path in sources]
     print("Markup coordinates, colors, IDs, CSV and source integrity passed")
+    assert "No further" in run(["--alignment-preview", "0", *sources], settings, False)
+    for rev, source in enumerate(sources, 1):
+        pdf = Canvas(str(source), pagesize=(640, 460), invariant=1)
+        pdf.drawString(55, 390, "Sheet A-101")
+        pdf.rect(40, 35, 560, 335)
+        pdf.showPage()
+        pdf.setPageRotation(180)
+        pdf.setCropBox((20, 20, 620, 440))
+        pdf.drawString(55, 390, "Sheet B-102")
+        pdf.rect(40, 35, 560, 335)
+        for column in range(7):
+            if rev == 1:
+                pdf.rect(70 + 68 * column, 75, 38, 265)
+            else:
+                pdf.circle(95 + 62 * column, 165, 49)
+        pdf.save()
+    initial = run(sources, settings)
+    assert "Alignment uncertain" in pages(initial)[0]
+    existing = set(root.iterdir())
+    before = [hashlib.sha256(path.read_bytes()).digest() for path in sources]
+    preview = json.loads(subprocess.check_output([worker, "--alignment-preview", "0", *sources],
+                         env=dict(os.environ, PLAN_COMPARE_EN_SETTINGS_DIRECTORY=str(settings)), timeout=90))
+    assert preview["caption"].count("p. 2") == 2 and len(preview["images"]) == 2
+    assert set(root.iterdir()) == existing
+    points = ["0.12", "0.25", "0.9", "0.89"] * 2
+    for token, coordinates in [(preview["token"], ["0.2"] * 8), (preview["token"]+"1", points)]:
+        assert "matching points" in run(["--alignment-apply", token, *coordinates, *sources], settings, False)
+    assert set(root.iterdir()) == existing
+    repaired = run(["--alignment-apply", preview["token"], *points, *sources], settings)
+    text = pages(repaired)[0]
+    assert "Manual alignment" in text and "B-102" in text and "A-101" not in text, text
+    assert check_report(repaired) > 0
+    note = root / (repaired.stem + " - After Markups.txt")
+    assert "manual alignment" in note.read_text(encoding="utf-8")
+    assert not note.with_suffix(".pdf").exists()
+    assert "Alignment uncertain" in pages(run(sources, settings))[0]
+    assert before == [hashlib.sha256(path.read_bytes()).digest() for path in sources]
+    print("Two-point repair, crop, rotation, stale request rejection and no saved transform passed")
 
 
 if __name__ == "__main__":

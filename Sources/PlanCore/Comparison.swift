@@ -10,8 +10,23 @@ public enum PlanComparison {
         }
     }
 
+    public static func preview(paths: [String], start: Int) throws -> AlignmentPreview {
+        let selection = try PlanSelection(paths: paths)
+        let a = try PDFSource(selection.a).indexed(), b = try PDFSource(selection.b).indexed()
+        let matches = SheetMatcher.match(a.sheets.map(\.descriptor), b.sheets.map(\.descriptor))
+        return try ManualAlignment.preview(selection: selection, matches: matches, start: start,
+            render: { i, j, edge in (try a.render(i, longEdge: edge), try b.render(j, longEdge: edge)) },
+            scan: { (a.sheets[$0].scan, b.sheets[$1].scan) },
+            proposals: { VisionRegistration.proposals(a: $0, b: $1) })
+    }
+
+    public static func repair(paths: [String], token: String, points: [Double]) throws -> URL {
+        try compare(PlanSelection(paths: paths), options: nil, settings: .current,
+                    repair: ManualAlignment(token: token, points: points))
+    }
+
     private static func compare(_ selection: PlanSelection, options: ReportOptions?,
-                                settings: ReportSettingsStore) throws -> URL {
+                                settings: ReportSettingsStore, repair: ManualAlignment? = nil) throws -> URL {
         let options = try options ?? settings.loadOptions()
         guard options.hasViews else { throw CompareError.noReportViews }
         let a = try PDFSource(selection.a).indexed()
@@ -20,8 +35,9 @@ public enum PlanComparison {
         let matches = byteIdentical && a.sheets.count == b.sheets.count
             ? a.sheets.indices.map { SheetMatch.pair(a: $0, b: $0, byLabel: false) }
             : SheetMatcher.match(a.sheets.map(\.descriptor), b.sheets.map(\.descriptor))
-        let entries = try ReportAnalysis.analyze(a: a, b: b, matches: matches, ignoreText: options.ignorePDFText,
-                                                      includeTextReadouts: options.excerpts)
+        let selected = try repair?.selected(matches) ?? matches
+        let entries = try ReportAnalysis.analyze(a: a, b: b, matches: selected, ignoreText: options.ignorePDFText,
+                                                 includeTextReadouts: options.excerpts, selection: selection, repair: repair)
         let content = ReportContent(entries: entries, options: options)
         guard content.hasPages else { throw CompareError.noReportContent }
         let logo = settings.loadLogo()

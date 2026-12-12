@@ -10,8 +10,9 @@ let explorer = arguments.first == "--explorer"
 if explorer { arguments.removeFirst() }
 #endif
 do {
-    let output = try PortableComparison.run(arguments)
-    print(output.path)
+    if try !AlignmentCommand.execute(arguments, preview: PortableComparison.preview, repair: PortableComparison.repair) {
+        print(try PortableComparison.run(arguments).path)
+    }
 } catch {
     let message = CompareError.diagnostic(for: error)
     #if os(Windows)

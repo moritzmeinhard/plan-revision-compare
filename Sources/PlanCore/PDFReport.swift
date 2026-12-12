@@ -165,7 +165,7 @@ final class PDFReport {
         case .onlyA, .onlyB: return "No counterpart to compare"
         case let .compared(registration, _):
             if registration.partialOverlap {
-                let coverage = "Only the overlapping area was compared"
+                let coverage = registration.manual ? "Manual alignment · overlap only" : "Only the overlapping area was compared"
                 let extra = entry.review.evidence.first ?? (entry.scan ? "Verify scan against original" : nil)
                 return extra.map { coverage + " · " + $0 } ?? coverage
             }
@@ -193,10 +193,11 @@ final class PDFReport {
     private func evidence(_ entry: ReportEntry, hatched: Bool = false) -> String {
         guard case let .compared(registration, _) = entry.status else { return "" }
         var terms = entry.review.evidence
+        if registration.manual { terms.insert("Manual alignment · verify points", at: 0) }
         if registration.partialOverlap {
             terms.append(hatched ? "Hatching: area excluded from comparison" : "Only the overlapping area was compared")
         }
-        if !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
+        if !registration.manual && !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
         if entry.scan { terms.append("Verify scan against original") }
         return terms.joined(separator: " · ")
     }
