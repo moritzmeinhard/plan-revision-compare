@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import PlanCore
 import SwiftUI
@@ -20,6 +21,7 @@ private struct ReportSettings: View {
     @State private var hasError = false
     @State private var logo: CGImage?
     @State private var choosingLogo = false
+    @State private var repairFiles = [String]()
     @State private var logoError: String?
     private let settings = ReportSettingsStore.current
 
@@ -50,6 +52,8 @@ private struct ReportSettings: View {
                 Text("Geometry review only. Dimensions, legends, safety notes and revisions may be omitted. Scanned and outlined letters are compared.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Save marked-up copy of After or File B", isOn: $draft.exportMarkupCopy)
+                    .help("Add PDF comments for mapped findings. Check the notes file for skipped sheets.")
                 Toggle("Export findings CSV", isOn: $draft.exportFindingsCSV)
                     .help("Save an editable findings list beside the PDF report.")
                 if !draft.hasViews {
@@ -116,6 +120,14 @@ private struct ReportSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.updatesFrequently)
                 Spacer(minLength: 0)
+                Button("Repair alignment…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.pdf]
+                    panel.allowsMultipleSelection = true
+                    panel.message = "Select the two original PDFs containing a sheet with uncertain alignment."
+                    if panel.runModal() == .OK { repairFiles = panel.urls.map(\.path) }
+                }
+                .disabled(draft != saved)
                 Button("Save", action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(draft == saved && !hasError)
@@ -124,6 +136,9 @@ private struct ReportSettings: View {
         .padding(24)
         .frame(width: 466)
         .onAppear(perform: load)
+        .sheet(isPresented: Binding(get: { !repairFiles.isEmpty }, set: { if !$0 { repairFiles = [] } })) {
+            AlignmentEditor(paths: repairFiles)
+        }
         .fileImporter(isPresented: $choosingLogo, allowedContentTypes: [.png, .jpeg], onCompletion: importLogo)
         .onChange(of: draft) { _, _ in
             if !hasError { message = "" }

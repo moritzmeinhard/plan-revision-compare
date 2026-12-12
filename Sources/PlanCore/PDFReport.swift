@@ -29,6 +29,7 @@ final class PDFReport {
     private var totalPages = 0
     private let geometryReview: Bool
     private let brandingLine: String
+    var markup: MarkupCopy?
     private var hasOverview = false
     private var omittedSheets = ""
     private var labels: [String] { selection.labels }
@@ -82,10 +83,11 @@ final class PDFReport {
             let entry = entries[index]
             switch entry.status {
             case let .compared(registration, regions):
-                guard !pages.isEmpty || (findingsCSV != nil && !regions.isEmpty) else { continue }
+                guard !pages.isEmpty || ((findingsCSV != nil || markup != nil) && !regions.isEmpty) else { continue }
                 try comparison(entry, a: a, b: b, registration: registration,
                                regions: regions, pages: pages, index: index, findingsCSV: findingsCSV)
             default:
+                markup?.skip(entry.name)
                 if !pages.isEmpty { try diagnostic(entry, a: a, b: b, destination: section(index)) }
             }
         }
@@ -163,7 +165,7 @@ final class PDFReport {
         case .onlyA, .onlyB: return "No counterpart to compare"
         case let .compared(registration, _):
             if registration.partialOverlap {
-                let coverage = "Only the overlapping area was compared"
+                let coverage = registration.manual ? "Manual alignment · overlap only" : "Only the overlapping area was compared"
                 let extra = entry.review.evidence.first ?? (entry.scan ? "Verify scan against original" : nil)
                 return extra.map { coverage + " · " + $0 } ?? coverage
             }
@@ -191,10 +193,11 @@ final class PDFReport {
     private func evidence(_ entry: ReportEntry, hatched: Bool = false) -> String {
         guard case let .compared(registration, _) = entry.status else { return "" }
         var terms = entry.review.evidence
+        if registration.manual { terms.insert("Manual alignment · verify points", at: 0) }
         if registration.partialOverlap {
             terms.append(hatched ? "Hatching: area excluded from comparison" : "Only the overlapping area was compared")
         }
-        if !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
+        if !registration.manual && !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
         if entry.scan { terms.append("Verify scan against original") }
         return terms.joined(separator: " · ")
     }
@@ -226,7 +229,7 @@ final class PDFReport {
     private func comparison(_ entry: ReportEntry, a: PDFSource, b: PDFSource,
                             registration: Registration, regions: [NumberedRegion],
                             pages: [ReportContent.SheetPage], index: Int, findingsCSV: FindingsCSV?) throws {
-        if pages == [.fullSheets] && (findingsCSV == nil || regions.isEmpty) {
+        if pages == [.fullSheets] && ((findingsCSV == nil && markup == nil) || regions.isEmpty) {
             try originalPages("Full Sheets", entry: entry, a: a, b: b, destination: section(index))
             return
         }
@@ -245,16 +248,18 @@ final class PDFReport {
             comparisonA = ga
             comparisonB = gb
         }
-        let map = hasMap || hasExcerpts || (findingsCSV != nil && !regions.isEmpty)
+        let map = hasMap || hasExcerpts || ((findingsCSV != nil || markup != nil) && !regions.isEmpty)
             ? ChangeMap.detect(a: comparisonA.normalized(scan: sa.scan), b: comparisonB.normalized(scan: sb.scan),
                                registration: registration, scan: entry.scan)
             : nil
         let marking = map.map { ReportMarking($0, scan: entry.scan) }
-        if let findingsCSV, let marking {
+        if let marking, findingsCSV != nil || markup != nil {
             for region in regions {
-                findingsCSV.append(sheet: entry.name, finding: region.code,
-                                   categories: marking.findings(in: region.pixels),
-                                   chronological: selection.hasChronology)
+                let categories = marking.findings(in: region.pixels)
+                findingsCSV?.append(sheet: entry.name, finding: region.code, categories: categories,
+                                    chronological: selection.hasChronology)
+                markup?.append(region.code, box: region.pixels, categories: categories, page: sb.index, target: rawB,
+                               registration: registration, scan: entry.scan, chronological: selection.hasChronology)
             }
         }
         var images: (CGImage, CGImage)?
@@ -278,7 +283,7 @@ final class PDFReport {
                             linkExcerpts: hasExcerpts, destination: destination, mapName: firstMap ? mapName : nil)
             case let .excerpts(range):
                 guard let images, let marking else { throw CompareError.report }
-                excerpts(entry, list: Array(regions[range]), imageA: images.0, imageB: images.1,
+                excerpts(entry, list: range.map { regions[$0] }, imageA: images.0, imageB: images.1,
                          marking: marking, destination: destination, mapName: hasMap ? mapName : nil,
                          returnPage: returnPage)
             case .fullSheets:
@@ -459,7 +464,8 @@ final class PDFReport {
     private func excerpts(_ entry: ReportEntry, list: [NumberedRegion], imageA: CGImage, imageB: CGImage,
                           marking: ReportMarking, destination: String?, mapName: String?,
                           returnPage: String?) {
-        begin("Detail Views", subtitle: sheetSubtitle(entry), destination: destination)
+        let title = list.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
+        begin(title, subtitle: sheetSubtitle(entry), destination: destination)
         let codeX = Self.margin
         let firstX = codeX + 53
         let paneWidth = (Self.contentWidth - 53 - Self.gutter) / 2

@@ -74,6 +74,7 @@ final class PortableReport {
         let footerLink: FooterLink?
     }
 
+    var markup: MarkupCopy?
     private let file: FileHandle
     private let options: ReportOptions
     private let chronological: Bool
@@ -134,12 +135,14 @@ final class PortableReport {
         let findings = zip(numbers, changes.regions).enumerated().map {
             Finding(number: $0.element.0, pixels: $0.element.1, nativeText: textReadouts[$0.offset])
         }
-        let marking = hasMap || excerpts || (findingsCSV != nil && !findings.isEmpty)
+        let marking = hasMap || excerpts || ((findingsCSV != nil || markup != nil) && !findings.isEmpty)
             ? ReportMarking(changes, scan: sheet.scan) : nil
-        if let findingsCSV, let marking {
+        if let marking, let target = sheet.b, findingsCSV != nil || markup != nil {
             for finding in findings {
-                findingsCSV.append(sheet: sheet.name, finding: finding.code,
-                                   categories: marking.findings(in: finding.pixels), chronological: chronological)
+                let categories = marking.findings(in: finding.pixels)
+                findingsCSV?.append(sheet: sheet.name, finding: finding.code, categories: categories, chronological: chronological)
+                markup?.append(finding.code, box: finding.pixels, categories: categories, page: target.index, target: rhs,
+                               registration: registration, scan: sheet.scan, chronological: chronological)
             }
         }
 
@@ -150,8 +153,8 @@ final class PortableReport {
         if excerpts, let marking {
             let aligned = rhs.warped(width: lhs.width, height: lhs.height, by: registration.pose, background: 255).plane
             let images = [Image(gray: lhs), Image(gray: aligned)]
-            for start in stride(from: 0, to: findings.count, by: 2) {
-                try addExcerpts(sheet, findings: findings[start..<min(start + 2, findings.count)],
+            for group in FindingText.detailGroups(findings.map { $0.nativeText?.titleBlock == true }) {
+                try addExcerpts(sheet, findings: group.map { findings[$0] },
                                 images: images, marking: marking, hasMap: hasMap, whole: whole, index: index)
             }
         }
@@ -168,6 +171,7 @@ final class PortableReport {
     }
 
     func addException(_ sheet: Sheet, planes: () throws -> [Plane?]) throws {
+        markup?.skip(sheet.name)
         let index = rows.count
         rows.append(Row(sheet: sheet, firstPage: options.exceptionSheets ? nextPage : nil, findings: 0..<0))
         guard options.exceptionSheets else { return }
@@ -197,7 +201,7 @@ final class PortableReport {
         case .onlyA, .onlyB: return "No counterpart to compare"
         case let .compared(registration, _):
             if registration.partialOverlap {
-                let coverage = "Only the overlapping area was compared"
+                let coverage = registration.manual ? "Manual alignment · overlap only" : "Only the overlapping area was compared"
                 let extra = sheet.review.evidence.first ?? (sheet.scan ? "Verify scan against original" : nil)
                 return extra.map { coverage + " · " + $0 } ?? coverage
             }
@@ -227,10 +231,11 @@ final class PortableReport {
     private func evidence(_ sheet: Sheet, hatched: Bool = false) -> String {
         guard case let .compared(registration, _) = sheet.status else { return "" }
         var terms = sheet.review.evidence
+        if registration.manual { terms.insert("Manual alignment · verify points", at: 0) }
         if registration.partialOverlap {
             terms.append(hatched ? "Hatching: area excluded from comparison" : "Only the overlapping area was compared")
         }
-        if !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
+        if !registration.manual && !registration.pose.approximatelyIdentity() { terms.append("Sheets aligned") }
         if sheet.scan { terms.append("Verify scan against original") }
         return terms.joined(separator: " · ")
     }
@@ -411,10 +416,11 @@ final class PortableReport {
         return tag(x: x, y: up)
     }
 
-    private func addExcerpts(_ sheet: Sheet, findings: ArraySlice<Finding>, images: [Image],
+    private func addExcerpts(_ sheet: Sheet, findings: [Finding], images: [Image],
                              marking: ReportMarking, hasMap: Bool, whole: Bool, index: Int) throws {
         var page = sheetPage(index)
-        header("Detail Views", subtitle: subtitle(sheet), on: &page)
+        let title = findings.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
+        header(title, subtitle: subtitle(sheet), on: &page)
         let codeX = Self.margin
         let firstX = codeX + 53
         let paneWidth = (Self.contentWidth - 53 - Self.gutter) / 2

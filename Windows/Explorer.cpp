@@ -42,7 +42,9 @@ static bool selection(IShellItemArray* items, Paths& paths) {
         if (FAILED(hr) || !path) return false;
         try { paths[i] = path; } catch (...) { CoTaskMemFree(path); throw; }
         CoTaskMemFree(path);
-        if (!same(PathFindExtensionW(paths[i].c_str()), L".pdf")) return false;
+        const auto flags = GetFileAttributesW(paths[i].c_str());
+        if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+        if (!(flags & FILE_ATTRIBUTE_DIRECTORY) && !same(PathFindExtensionW(paths[i].c_str()), L".pdf")) return false;
     }
     auto base=directory(paths[0]);
     return !base.empty() && same(base,directory(paths[1])) && !same(paths[0],paths[1]);

@@ -3,6 +3,7 @@ import Foundation
 public struct Registration {
     public let pose: Pose
     public let partialOverlap: Bool
+    public fileprivate(set) var manual = false
 
     public static let identity = Registration(pose: .identity, partialOverlap: false)
 }
@@ -101,6 +102,25 @@ public enum RegistrationSearch {
             }
         }
         return (pose, evidence)
+    }
+
+    public static func manual(_ a: Plane, _ b: Plane, points: [Double]) -> Registration? {
+        guard points.count == 8, points.allSatisfy({ (0...1).contains($0) }) else { return nil }
+        func segment(_ plane: Plane, offset: Int) -> (PixelPoint, Double, Double) {
+            let origin = PixelPoint(x: points[offset] * Double(plane.width), y: points[offset + 1] * Double(plane.height))
+            let dx = points[offset + 2] * Double(plane.width) - origin.x
+            let dy = points[offset + 3] * Double(plane.height) - origin.y
+            return (origin, hypot(dx, dy), atan2(dy, dx))
+        }
+        let (startA, lengthA, angleA) = segment(a, offset: 0)
+        let (startB, lengthB, angleB) = segment(b, offset: 4)
+        guard lengthA >= a.diagonal * 0.1, lengthB >= b.diagonal * 0.1,
+              (0.25...4).contains(lengthA / lengthB) else { return nil }
+        let pose = Pose(scale: lengthA / lengthB, angle: angleA - angleB, from: startB, to: startA)
+        let overlap = min(frameOverlap(in: a, candidate: b, mapping: pose.inverse),
+                          frameOverlap(in: b, candidate: a, mapping: pose))
+        guard overlap >= 0.54 else { return nil }
+        return Registration(pose: pose, partialOverlap: overlap < 0.965, manual: true)
     }
 
     private static func frameOverlap(in frame: Plane, candidate: Plane, mapping: Pose) -> Double {

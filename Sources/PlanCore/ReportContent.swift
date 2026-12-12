@@ -1,6 +1,6 @@
 struct ReportContent {
     enum SheetPage: Equatable {
-        case overlay, excerpts(Range<Int>), differencesOnly, fullSheets, exception
+        case overlay, excerpts([Int]), differencesOnly, fullSheets, exception
 
         var hasMap: Bool { self == .overlay || self == .differencesOnly }
     }
@@ -19,9 +19,8 @@ struct ReportContent {
             var pages: [SheetPage] = []
             if options.overlay && showSheet { pages.append(.overlay) }
             if options.excerpts {
-                for start in stride(from: 0, to: regions.count, by: 2) {
-                    pages.append(.excerpts(start..<min(start + 2, regions.count)))
-                }
+                let groups = FindingText.detailGroups(regions.map { $0.nativeText?.titleBlock == true })
+                pages.append(contentsOf: groups.map(SheetPage.excerpts))
             }
             if options.differencesOnly && !regions.isEmpty { pages.append(.differencesOnly) }
             if options.fullSheets && showSheet { pages.append(.fullSheets) }

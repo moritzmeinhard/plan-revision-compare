@@ -14,6 +14,7 @@ constexpr wchar_t clsid[] = L"{FDC1218D-3491-4BAA-862D-48683D2869F3}";
 constexpr wchar_t com[] = L"Software\\Classes\\CLSID\\{FDC1218D-3491-4BAA-862D-48683D2869F3}";
 constexpr wchar_t server[] = L"Software\\Classes\\CLSID\\{FDC1218D-3491-4BAA-862D-48683D2869F3}\\InprocServer32";
 constexpr wchar_t menu[] = L"Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\PlanRevisionCompareEN";
+constexpr wchar_t folderMenu[] = L"Software\\Classes\\Directory\\shell\\PlanRevisionCompareEN";
 constexpr wchar_t owner[] = L"PlanRevisionCompare EN Preview";
 
 bool missing(LSTATUS status) {
@@ -79,15 +80,20 @@ LSTATUS install() {
     }
     const auto dll = folder + L"\\PlanExplorerEN.dll";
 
-    bool newCOM = false, newMenu = false;
+    bool newCOM = false, newMenu = false, newFolder = false;
     auto status = setString(com, L"OwnerTag", owner, &newCOM);
     if (status == ERROR_SUCCESS) status = setString(menu, L"OwnerTag", owner, &newMenu);
+    if (status == ERROR_SUCCESS) status = setString(folderMenu, L"OwnerTag", owner, &newFolder);
     if (status == ERROR_SUCCESS) status = setString(server, nullptr, dll.c_str());
     if (status == ERROR_SUCCESS) status = setString(server, L"ThreadingModel", L"Apartment");
     if (status == ERROR_SUCCESS) status = setString(menu, nullptr, L"Compare Plan Revisions");
     if (status == ERROR_SUCCESS) status = setString(menu, L"MultiSelectModel", L"Player");
     if (status == ERROR_SUCCESS) status = setString(menu, L"ExplorerCommandHandler", clsid);
+    if (status == ERROR_SUCCESS) status = setString(folderMenu, nullptr, L"Compare Plan Revisions");
+    if (status == ERROR_SUCCESS) status = setString(folderMenu, L"MultiSelectModel", L"Player");
+    if (status == ERROR_SUCCESS) status = setString(folderMenu, L"ExplorerCommandHandler", clsid);
     if (status != ERROR_SUCCESS) {
+        if (newFolder) removeKey(folderMenu);
         if (newMenu) removeKey(menu);
         if (newCOM) removeKey(com);
     }
@@ -108,15 +114,17 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
 
-    bool hasCOM = false, hasMenu = false;
+    bool hasCOM = false, hasMenu = false, hasFolder = false;
     auto status = inspect(com, hasCOM);
     if (status == ERROR_SUCCESS) status = inspect(menu, hasMenu);
+    if (status == ERROR_SUCCESS) status = inspect(folderMenu, hasFolder);
     const bool removing = std::wstring(argv[1]) == L"uninstall";
     if (status == ERROR_SUCCESS) {
         if (removing) {
-            if (hasMenu) status = removeKey(menu);
+            if (hasFolder) status = removeKey(folderMenu);
+            if (status == ERROR_SUCCESS && hasMenu) status = removeKey(menu);
             if (status == ERROR_SUCCESS && hasCOM) status = removeKey(com);
-        } else if (hasCOM || hasMenu) {
+        } else if (hasCOM || hasMenu || hasFolder) {
             std::fputs("The preview is already registered. Run Uninstall.cmd before updating.\n", stderr);
             return 1;
         } else {
