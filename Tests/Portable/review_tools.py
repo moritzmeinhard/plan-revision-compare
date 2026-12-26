@@ -56,9 +56,9 @@ def verify(root):
         content = pages(report)
         assert check_report(report) == 5, content
         assert "Title Block" in content[-1] and "Issue Date" in content[-1], content
-        assert ("Revision 01" in content[-1]) == (not mixed), content
+        assert ("PDF text: Revision 01" in content[-1]) == (not mixed), content
         assert all("Title Block" not in page for page in content[:-1])
-        assert "900" in "".join(content[:-1]) and "FD30" in "".join(content[:-1])
+        assert "PDF text: 900" in "".join(content[:-1]) and "PDF text: FD30" in "".join(content[:-1])
     print("Title block, mixed geometry, dimension, legend and backlinks passed")
     left, right = root / "Set A", root / "Set B"
     left.mkdir()

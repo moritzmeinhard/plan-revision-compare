@@ -128,7 +128,7 @@ public enum PortableComparison {
                               matches: [SheetMatch], logo: PortableLogo?, findingsCSV: FindingsCSV?, markup: MarkupCopy?,
                               repair: ManualAlignment?) throws -> Int {
         let report = try PortableReport(url, selection: selection, options: options,
-                                        sheetCount: matches.count, logo: logo)
+                                        sheetCount: matches.count, logo: logo, forms: PlanForms(a, b))
         report.markup = markup
         var nextFinding = 1
         for match in matches {

@@ -111,8 +111,9 @@ final class ComparisonTests: XCTestCase {
             let markers = overlay.annotations.filter { $0.type == "Link" && $0.bounds.minY > 50 }
             XCTAssertFalse(markers.isEmpty)
             for marker in markers {
-                let code = try XCTUnwrap(overlay.selection(for: marker.bounds)?.string)
-                XCTAssertTrue(code.hasPrefix("F"), code)
+                // PDFKit also selects underlying drawing text behind opaque tags.
+                let label = try XCTUnwrap(overlay.selection(for: marker.bounds)?.string)
+                let code = String(try XCTUnwrap(label.firstMatch(of: #/F[0-9]+/#)).output)
                 let detail = try XCTUnwrap((marker.destination ?? (marker.action as? PDFActionGoTo)?.destination)?.page)
                 XCTAssertTrue(detail.annotations.contains { link in
                     detail.selection(for: link.bounds)?.string == code &&

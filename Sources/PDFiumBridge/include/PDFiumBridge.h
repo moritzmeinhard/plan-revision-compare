@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 int prc_init(const char *absolute_library);
+void *prc_forms_create(void);
+int prc_forms_add(void *library, void *document, int index);
 #ifdef _WIN32
 // Same-volume, no-replace rename. Returns zero on success or the Win32 error.
 uint32_t prc_publish(const char *temporary, const char *destination);

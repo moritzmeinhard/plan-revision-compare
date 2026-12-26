@@ -56,3 +56,11 @@ The repair previews and point coordinates are transient. Worker commands `--alig
 - Build the ZIPs from the release commit and verify their checksums. Test Finder and Explorer with the exact packaged builds on the target operating systems.
 - Include only generated example plans. Exclude client drawings and personal settings.
 - Label both packages as 1.3.0 Preview. The Apple Silicon app has not been notarized and the Windows package is unsigned. Windows 10 support remains unverified.
+
+## Zoom quality
+
+Run `python Tests/Portable/vector_export.py /path/to/worker` with the same dependencies as the Windows smoke test. The synthetic A0 sheet has 216 rooms, 6-point labels, quarter-point hatching and two changed outlines. The test checks the report for paths and text, renders a narrow strip at 30×, counts 18 distinct strokes and checks both CSV identifiers and source hashes.
+
+Analysis stays at a long edge of 2304 pixels. The overlay displays the original A page in gray and applies a color-keyed change mask. Differences Only and the change mask retain analysis resolution. Detail panes clip the originals in the registered A coordinate system. The Mac renderer draws Quartz PDF pages. The portable writer reuses one PDFium form per used source page and streams report objects after the form library. It reads only the pinned PDFium writer's synthetic page references and classic cross-reference table. Recheck this contract when updating PDFium.
+
+Filtered geometry views retain the text-suppressed raster. The portable worker renders annotated pages as bitmaps when their appearance cannot be imported as a stamp. A source scan retains its intrinsic resolution when embedded. Clipping is visual only. Treat detail-only reports as containing the underlying sheets, including text outside visible crops.

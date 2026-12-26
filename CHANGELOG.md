@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve source drawing vectors in full-comparison overlays, detail views and full sheets.
+
 - Group verified title-block fields at the end of each sheet's detail views.
 - Compare two sibling folders from Finder or Explorer and open the local HTML index.
 - Optionally save an annotated copy of the newer file or File B.

@@ -303,3 +303,74 @@ int prc_text(void *p, uint16_t *dest, size_t capacity) {
     FPDFText_ClosePage(t);
     return written > 0 ? written-1 : 0;
 }
+
+// Import page content and its resources, without copying document actions,
+// links or annotations. The form matrix incorporates CropBox and Rotate.
+void *prc_forms_create(void) {
+    typedef handle (*Create)(void);
+    Create create = (Create)symbol("FPDF_CreateNewDocument");
+    return create ? create() : NULL;
+}
+
+// A page form excludes annotations. For stamps, preserve their existing
+// appearance on a disposable page. Other annotations retain the renderer's
+// original bitmap fallback (especially interactive widgets and links).
+static handle copy_page_form(handle library, handle document, int index) {
+    typedef handle (*Import)(handle,handle,int);
+    typedef int (*ImportPages)(handle,handle,const int *,unsigned long,int);
+    typedef int (*Flatten)(handle,int);
+    typedef handle (*GetAnnot)(handle,int);
+    typedef int (*Subtype)(handle);
+    typedef int (*HasKey)(handle,const char *);
+    Import copy = (Import)symbol("FPDF_NewXObjectFromPage");
+    ImportPages pages = (ImportPages)symbol("FPDF_ImportPagesByIndex");
+    Flatten flatten = (Flatten)symbol("FPDFPage_Flatten");
+    GetAnnot get = (GetAnnot)symbol("FPDFPage_GetAnnot");
+    Subtype subtype = (Subtype)symbol("FPDFAnnot_GetSubtype");
+    HasKey has = (HasKey)symbol("FPDFAnnot_HasKey");
+    handle source = FPDF_LoadPage(document,index);
+    if (!source) return NULL;
+    int count = FPDFPage_GetAnnotCount(source);
+    int stamps = pages && flatten && get && subtype && has;
+    for (int i = 0; stamps && i < count; ++i) {
+        handle annotation = get(source,i);
+        stamps = annotation && subtype(annotation) == 13 && has(annotation,"AP");
+        if (annotation) FPDFPage_CloseAnnot(annotation);
+    }
+    FPDF_ClosePage(source);
+    if (!count) return copy(library,document,index);
+    if (!stamps || count < 0) return NULL;
+    handle temp = prc_forms_create();
+    if (!temp) return NULL;
+    handle page = pages(temp,document,&index,1,0) ? FPDF_LoadPage(temp,0) : NULL;
+    int ok = page && flatten(page,0) == 1;
+    if (page) FPDF_ClosePage(page);
+    handle result = ok ? copy(library,temp,0) : NULL;
+    FPDF_CloseDocument(temp);
+    return result;
+}
+
+int prc_forms_add(handle library, handle document, int index) {
+    typedef handle (*PageNew)(handle,int,double,double);
+    typedef handle (*Import)(handle,handle,int);
+    typedef handle (*Form)(handle);
+    typedef void (*Close)(handle);
+    typedef void (*Insert)(handle,handle);
+    typedef int (*Generate)(handle);
+    PageNew blank = (PageNew)symbol("FPDFPage_New");
+    Import copy = (Import)symbol("FPDF_NewXObjectFromPage");
+    Form form = (Form)symbol("FPDF_NewFormObjectFromXObject");
+    Close release = (Close)symbol("FPDF_CloseXObject");
+    Insert insert = (Insert)symbol("FPDFPage_InsertObject");
+    Generate generate = (Generate)symbol("FPDFPage_GenerateContent");
+    if (!blank || !copy || !form || !release || !insert || !generate) return 0;
+    handle x = copy_page_form(library, document, index);
+    if (!x) return 0;
+    handle page = blank(library,FPDF_GetPageCount(library),1,1);
+    handle object = page ? form(x) : NULL;
+    if (object) insert(page,object);
+    int ok = object && generate(page);
+    if (page) FPDF_ClosePage(page);
+    release(x);
+    return ok ? FPDF_GetPageCount(library) : -1;
+}

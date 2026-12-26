@@ -99,8 +99,11 @@ def check_report(path):
                 rect = raw.FS_RECTF()
                 assert raw.FPDFLink_GetAnnotRect(link, ctypes.byref(rect))
                 label = text.get_text_bounded(rect.left, rect.bottom, rect.right, rect.top).strip()
-                if re.fullmatch(r"F\d+", label):
-                    routes.append((label, index, target))
+                # The marker can overlap selectable drawing text.
+                matches = re.findall(r"F\d+", label)
+                if index > 0 and matches:
+                    assert len(matches) == 1, label
+                    routes.append((matches[0], index, target))
         assert codes and codes == {code for code, _, _ in routes}
         for code in codes:
             destinations = [target for label, src, target in routes if src == 1 and label == code]

@@ -262,12 +262,16 @@ final class PDFReport {
                                registration: registration, scan: entry.scan, chronological: selection.hasChronology)
             }
         }
-        var images: (CGImage, CGImage)?
-        if hasExcerpts {
+        let originals = entry.review == .geometry ? [] : try [
+            Original(page: a.reference(sa.index), plane: rawA, index: sa.index, pose: .identity),
+            Original(page: b.reference(sb.index), plane: rawB, index: sb.index, pose: registration.pose)
+        ]
+        var images: [CGImage] = []
+        if hasExcerpts && originals.isEmpty {
             let warped = comparisonB.warped(width: comparisonA.width, height: comparisonA.height,
-                                    by: registration.pose, background: 255).plane
+                                             by: registration.pose, background: 255).plane
             guard let imageA = comparisonA.grayImage(), let imageB = warped.grayImage() else { throw CompareError.report }
-            images = (imageA, imageB)
+            images = [imageA, imageB]
         }
         let mapName = "plan-\(index + 1)"
         let wholeName = pages.contains(.fullSheets) ? "whole-\(index + 1)" : nil
@@ -278,12 +282,12 @@ final class PDFReport {
             case .overlay, .differencesOnly:
                 guard let map, let marking else { throw CompareError.report }
                 let firstMap = page == .overlay || !pages.contains(.overlay)
-                try overlay(entry, map: map, marking: marking, regions: regions,
+                try overlay(entry, original: originals.first, map: map, marking: marking, regions: regions,
                             differencesOnly: page == .differencesOnly,
                             linkExcerpts: hasExcerpts, destination: destination, mapName: firstMap ? mapName : nil)
             case let .excerpts(range):
-                guard let images, let marking else { throw CompareError.report }
-                excerpts(entry, list: range.map { regions[$0] }, imageA: images.0, imageB: images.1,
+                guard let marking else { throw CompareError.report }
+                excerpts(entry, list: range.map { regions[$0] }, originals: originals, images: images,
                          marking: marking, destination: destination, mapName: hasMap ? mapName : nil,
                          returnPage: returnPage)
             case .fullSheets:
@@ -295,7 +299,30 @@ final class PDFReport {
         }
     }
 
-    private func overlay(_ entry: ReportEntry, map: ChangeMap, marking: ReportMarking,
+    private struct Original {
+        let page: CGPDFPage
+        let size, grid: CGSize
+        let pose: Pose
+
+        init(page: CGPDFPage, plane: Plane, index: Int, pose: Pose) throws {
+            self.page = page
+            self.pose = pose
+            size = try pageSize(page, index: index)
+            grid = CGSize(width: plane.width, height: plane.height)
+        }
+
+        func draw(in pdf: CGContext, crop: CGRect, frame: CGRect) {
+            let m = SheetPlacement(size: size, grid: grid, crop: crop, frame: frame,
+                                   pose: pose, preserveAspect: true)
+            pdf.saveGState()
+            pdf.clip(to: frame)
+            pdf.concatenate(CGAffineTransform(a: m.a, b: m.b, c: m.c, d: m.d, tx: m.x, ty: m.y))
+            drawPage(page, size: size, within: CGRect(origin: .zero, size: size), in: pdf)
+            pdf.restoreGState()
+        }
+    }
+
+    private func overlay(_ entry: ReportEntry, original: Original?, map: ChangeMap, marking: ReportMarking,
                          regions: [NumberedRegion], differencesOnly: Bool, linkExcerpts: Bool, destination: String?, mapName: String?) throws {
         let title = differencesOnly ? "Differences Only" : "Overlay"
         let legend: [(String, CGColor)]
@@ -304,7 +331,8 @@ final class PDFReport {
         } else {
             legend = differenceKey(marking, showCommon: !differencesOnly)
         }
-        let image = try overlayImage(map, marking: marking, differencesOnly: differencesOnly)
+        let underlay = differencesOnly ? nil : original
+        let image = try overlayImage(map, marking: marking, differencesOnly: differencesOnly || underlay != nil)
         let size = CGSize(width: image.width, height: image.height)
         let standardScale = min(762 / size.width, 382 / size.height)
         let strip = min(Self.planWidth / size.width, 517 / size.height) > standardScale
@@ -326,7 +354,20 @@ final class PDFReport {
             pdf.addDestination(mapName as CFString, at: CGPoint(x: 0, y: Self.height))
         }
         let placement = fitted(size, frame)
-        pdf.draw(image, in: placement)
+        if let underlay {
+            underlay.draw(in: pdf, crop: CGRect(origin: .zero, size: size), frame: placement)
+            pdf.saveGState()
+            pdf.setBlendMode(.color)
+            fill(white, placement)
+            pdf.setBlendMode(.normal)
+            fill(CGColor(gray: 1, alpha: 0.30), placement)
+            pdf.restoreGState()
+            guard let changes = image.copy(maskingColorComponents: [255,255,255,255,255,255])
+            else { throw CompareError.report }
+            pdf.draw(changes, in: placement)
+        } else {
+            pdf.draw(image, in: placement)
+        }
         outline(placement)
         var tags: [CGRect] = []
         for item in regions {
@@ -461,7 +502,7 @@ final class PDFReport {
         return image
     }
 
-    private func excerpts(_ entry: ReportEntry, list: [NumberedRegion], imageA: CGImage, imageB: CGImage,
+    private func excerpts(_ entry: ReportEntry, list: [NumberedRegion], originals: [Original], images: [CGImage],
                           marking: ReportMarking, destination: String?, mapName: String?,
                           returnPage: String?) {
         let title = list.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
@@ -502,24 +543,26 @@ final class PDFReport {
                 }
             }
             let paneHeight: CGFloat = hasText ? 181 : 196
-            let crop = box.excerpt(inWidth: imageA.width, height: imageA.height, paneAspect: paneWidth / paneHeight)
+            let crop = box.excerpt(inWidth: marking.width, height: marking.height, paneAspect: paneWidth / paneHeight)
             let source = CGRect(x: crop.x0, y: crop.y0, width: crop.width, height: crop.height)
-            for (image, x) in [(imageA, firstX), (imageB, secondX)] {
+            for (side, x) in [firstX, secondX].enumerated() {
                 let frame = rect(x, top + (hasText ? 25 : 10), paneWidth, paneHeight)
-                if let snippet = image.cropping(to: source) {
-                    let fittedRect = fitted(source.size, frame)
+                let fittedRect = fitted(source.size, frame)
+                if !originals.isEmpty {
+                    originals[side].draw(in: pdf, crop: source, frame: fittedRect)
+                } else if let snippet = images[side].cropping(to: source) {
                     pdf.draw(snippet, in: fittedRect)
-                    outline(fittedRect)
-                    let scale = fittedRect.width / source.width
-                    let marked = CGRect(x: fittedRect.minX + Double(box.x0 - crop.x0) * scale,
-                                        y: fittedRect.maxY - Double(box.y1 - crop.y0) * scale,
-                                        width: Double(box.width) * scale, height: Double(box.height) * scale)
-                    pdf.setStrokeColor(muted)
-                    pdf.setLineWidth(0.6)
-                    pdf.setLineDash(phase: 0, lengths: [3, 2])
-                    pdf.stroke(marked.insetBy(dx: -2, dy: -2))
-                    pdf.setLineDash(phase: 0, lengths: [])
                 }
+                outline(fittedRect)
+                let scale = fittedRect.width / source.width
+                let marked = CGRect(x: fittedRect.minX + Double(box.x0 - crop.x0) * scale,
+                                    y: fittedRect.maxY - Double(box.y1 - crop.y0) * scale,
+                                    width: Double(box.width) * scale, height: Double(box.height) * scale)
+                pdf.setStrokeColor(muted)
+                pdf.setLineWidth(0.6)
+                pdf.setLineDash(phase: 0, lengths: [3, 2])
+                pdf.stroke(marked.insetBy(dx: -2, dy: -2))
+                pdf.setLineDash(phase: 0, lengths: [])
             }
             line(y: top + 218)
         }

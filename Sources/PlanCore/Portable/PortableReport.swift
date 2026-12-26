@@ -76,6 +76,12 @@ final class PortableReport {
 
     var markup: MarkupCopy?
     private let file: FileHandle
+    private let forms: PlanForms
+    private let spoolURL: URL
+    private let spool: FileHandle
+    private var streams: [(id: Int, size: Int, attributes: String)] = []
+    private var base = 0
+    private var writing = false
     private let options: ReportOptions
     private let chronological: Bool
     private let labels: [String]
@@ -97,7 +103,11 @@ final class PortableReport {
     }
 
     init(_ url: URL, selection: PlanSelection, options: ReportOptions, sheetCount: Int,
-         logo: PortableLogo?) throws {
+         logo: PortableLogo?, forms: PlanForms) throws {
+        self.forms = forms
+        spoolURL = url.appendingPathExtension("streams")
+        try Data().write(to: spoolURL, options: .withoutOverwriting)
+        spool = try FileHandle(forUpdating: spoolURL)
         self.options = options
         self.sheetCount = sheetCount
         chronological = selection.hasChronology
@@ -108,7 +118,7 @@ final class PortableReport {
         rowsPerPage = max(1, Int((535 - tableTop) / Self.rowHeight))
         overviewCount = options.overview ? (sheetCount + rowsPerPage - 1) / rowsPerPage : 0
         file = try FileHandle(forWritingTo: url)
-        try push("%PDF-1.4\n")
+
         if let logo {
             self.logo = logo
             logoID = try imageStream(logo.bytes, width: logo.width, height: logo.height,
@@ -116,7 +126,11 @@ final class PortableReport {
         }
     }
 
-    deinit { try? file.close() }
+    deinit {
+        try? file.close()
+        try? spool.close()
+        try? FileManager.default.removeItem(at: spoolURL)
+    }
 
     func addComparison(_ sheet: Sheet, lhs: Plane, rhs: Plane, changes: ChangeMap, originals: [Plane?],
                        findingsCSV: FindingsCSV? = nil, textReadouts: [Int: FindingText] = [:]) throws {
@@ -155,7 +169,7 @@ final class PortableReport {
             let images = [Image(gray: lhs), Image(gray: aligned)]
             for group in FindingText.detailGroups(findings.map { $0.nativeText?.titleBlock == true }) {
                 try addExcerpts(sheet, findings: group.map { findings[$0] },
-                                images: images, marking: marking, hasMap: hasMap, whole: whole, index: index)
+                                images: images, rightGrid: CGSize(width: rhs.width, height: rhs.height), marking: marking, hasMap: hasMap, whole: whole, index: index)
             }
         }
         if differences, let marking {
@@ -318,7 +332,11 @@ final class PortableReport {
         let present = categories.filter { marking.pixels.contains($0) }
         let displayed = differencesOnly ? present : present + [.shared]
         let legend: Legend = findings.isEmpty ? [] : displayed.map { ($0.title(chronological: chronological), .ink($0)) }
-        let image = Image(overlay: changes, marking: marking, differencesOnly: differencesOnly)
+        let source = sheet.a
+        let slot = try (differencesOnly || sheet.review == .geometry) ? nil : source.flatMap {
+            try forms.slot(side: 0, index: $0.index)
+        }
+        let image = Image(overlay: changes, marking: marking, differencesOnly: differencesOnly || slot != nil)
         let standardScale = min(762 / image.size.width, 382 / image.size.height)
         let rail = min(Self.planWidth / image.size.width, 517 / image.size.height) > standardScale
         var page = sheetPage(index)
@@ -341,7 +359,10 @@ final class PortableReport {
                       color: .muted, width: Self.contentWidth)
         }
         let placement = Self.fitted(image.size, in: frame)
-        try draw(image, in: placement, on: &page)
+        if let source, let slot {
+            page.original(slot, size: source.pageSize, grid: image.size, frame: placement, muted: true)
+        }
+        try draw(image, in: placement, on: &page, transparent: slot != nil)
         page.stroke(placement)
         drawFindings(findings, marking: marking, picture: image, in: placement, frame: frame,
                      linkExcerpts: linkExcerpts, addDestinations: preferred, on: &page)
@@ -416,7 +437,7 @@ final class PortableReport {
         return tag(x: x, y: up)
     }
 
-    private func addExcerpts(_ sheet: Sheet, findings: [Finding], images: [Image],
+    private func addExcerpts(_ sheet: Sheet, findings: [Finding], images: [Image], rightGrid: CGSize,
                              marking: ReportMarking, hasMap: Bool, whole: Bool, index: Int) throws {
         var page = sheetPage(index)
         let title = findings.first?.nativeText?.titleBlock == true ? "Detail Views · Title Block" : "Detail Views"
@@ -454,10 +475,19 @@ final class PortableReport {
             }
             let paneHeight: CGFloat = hasText ? 181 : 196
             let crop = box.excerpt(inWidth: images[0].width, height: images[0].height, paneAspect: paneWidth / paneHeight)
-            for (image, x) in zip(images, columns) {
+            for (side, x) in columns.enumerated() {
+                let image = images[side]
                 let snippet = image.crop(crop)
                 let placement = Self.fitted(snippet.size, in: Self.rect(x, top + (hasText ? 25 : 10), paneWidth, paneHeight))
-                try draw(snippet, in: placement, on: &page)
+                if sheet.review != .geometry, let source = sheet.sources[side],
+                   case let .compared(registration, _) = sheet.status,
+                   let slot = try forms.slot(side: side, index: source.index) {
+                    page.original(slot, size: source.pageSize, grid: side == 0 ? image.size : rightGrid,
+                                  frame: placement, crop: CGRect(x: crop.x0, y: crop.y0, width: crop.width, height: crop.height),
+                                  pose: side == 0 ? .identity : registration.pose)
+                } else {
+                    try draw(snippet, in: placement, on: &page)
+                }
                 page.stroke(placement)
                 let marked = Self.project(box, originX: crop.x0, originY: crop.y0,
                                           scale: placement.width / snippet.size.width, onto: placement)
@@ -507,7 +537,11 @@ final class PortableReport {
             let w = source.pageSize.width * commonScale, h = source.pageSize.height * commonScale
             let paper = CGRect(x: frame.midX - w / 2, y: frame.midY - h / 2, width: w, height: h)
             let image = Image(gray: plane)
-            try draw(image, in: paper, on: &page)
+            if let slot = try forms.slot(side: i, index: source.index) {
+                page.original(slot, size: source.pageSize, grid: image.size, frame: paper)
+            } else {
+                try draw(image, in: paper, on: &page)
+            }
             page.stroke(paper)
             if i == 0, !findings.isEmpty, let marking {
                 drawFindings(findings, marking: marking, picture: image, in: paper, frame: frame,
@@ -689,10 +723,24 @@ final class PortableReport {
         }
         let ordered = pages.dropFirst(detailCount) + pages.prefix(detailCount)
         guard !ordered.isEmpty else { throw CompareError.noReportContent }
+        // Original form references are assigned by PDFium. Relocate the
+        // report's logical IDs after that prefix, streaming one object at a time.
+        var prefix = try forms.prefix()
+        base = prefix.offsets.count - 1
+        if base == 0 { try push("%PDF-1.7\n") }
+        else { try push(prefix.bytes) }
+        prefix.bytes = Data()
+        writing = true
+        try spool.seek(toOffset: 0)
+        for record in streams {
+            let bytes = try spool.read(upToCount: record.size) ?? Data()
+            guard bytes.count == record.size else { throw CompareError.report }
+            try writeStream(record.id, bytes, record.attributes)
+        }
         let info = allocate()
         try object(info, "<< /Title (Plan Comparison) /Creator (Plan Revision Compare) >>")
-        try object(1, "<< /Type /Catalog /Pages 2 0 R >>")
-        let kids = ordered.map { "\($0.id) 0 R" }.joined(separator: " ")
+        try object(1, "<< /Type /Catalog /Pages \(base+2) 0 R >>")
+        let kids = ordered.map { "\(base+$0.id) 0 R" }.joined(separator: " ")
         try object(2, "<< /Type /Pages /Count \(ordered.count) /Kids [\(kids)] >>")
         try object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
         try object(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
@@ -707,20 +755,24 @@ final class PortableReport {
                     .map(Self.number).joined(separator: " ")
                 let id = allocate()
                 let position = "\(Self.number(target.x)) \(Self.number(Self.height - target.top))"
-                try object(id, "<< /Type /Annot /Subtype /Link /Rect [\(rect)] /Border [0 0 0] /A << /S /GoTo /D [\(target.page) 0 R /XYZ \(position) null] >> >>")
-                return "\(id) 0 R"
+                try object(id, "<< /Type /Annot /Subtype /Link /Rect [\(rect)] /Border [0 0 0] /A << /S /GoTo /D [\(base+target.page) 0 R /XYZ \(position) null] >> >>")
+                return "\(base+id) 0 R"
             }
-            let resources = page.images.map { "/Im\($0) \($0) 0 R" }.joined(separator: " ")
+            let resources = Set(page.images).sorted().map { id in
+                id < 0 ? "/Plan\(-id) \(prefix.objects[-id - 1]) 0 R" : "/Im\(id) \(base+id) 0 R"
+            }.joined(separator: " ")
             let links = annotations.isEmpty ? "" : " /Annots [\(annotations.joined(separator: " "))]"
             let bounds = "\(Self.number(Self.width)) \(Self.number(Self.height))"
-            try object(page.id, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(bounds)] "
-                + "/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << \(resources) >> >> "
-                + "/Contents [\(page.content) 0 R \(footerID) 0 R]\(links) >>")
+            try object(page.id, "<< /Type /Page /Parent \(base+2) 0 R /MediaBox [0 0 \(bounds)] "
+                + "/Resources << /Font << /F1 \(base+3) 0 R /F2 \(base+4) 0 R /F3 \(base+5) 0 R >> "
+                + "/ExtGState << /Gray << /BM /Color >> /Fade << /BM /Normal /ca 0.30 >> >> /XObject << \(resources) >> >> "
+                + "/Contents [\(base+page.content) 0 R \(base+footerID) 0 R]\(links) >>")
         }
+        xref = prefix.offsets + xref.dropFirst()
         let start = offset
         try push("xref\n0 \(xref.count)\n0000000000 65535 f \n")
         for position in xref.dropFirst() { try push(String(format: "%010lld 00000 n \n", Int64(position))) }
-        try push("trailer\n<< /Size \(xref.count) /Root 1 0 R /Info \(info) 0 R >>\nstartxref\n\(start)\n%%EOF\n")
+        try push("trailer\n<< /Size \(xref.count) /Root \(base+1) 0 R /Info \(base+info) 0 R >>\nstartxref\n\(start)\n%%EOF\n")
         try file.synchronize()
         return ordered.count
     }
@@ -739,27 +791,37 @@ final class PortableReport {
 
     private func object(_ id: Int, _ content: String) throws {
         xref[id] = offset
-        try push("\(id) 0 obj\n\(content)\nendobj\n")
+        try push("\(base+id) 0 obj\n\(content)\nendobj\n")
     }
 
     private func stream(_ data: Data, _ attributes: String = "") throws -> Int {
         let id = allocate()
-        xref[id] = offset
-        try push("\(id) 0 obj\n<< /Length \(data.count) \(attributes) >>\nstream\n")
-        try push(data)
-        try push("\nendstream\nendobj\n")
+        if writing {
+            try writeStream(id, data, attributes)
+        } else {
+            try spool.write(contentsOf: data)
+            streams.append((id, data.count, attributes))
+        }
         return id
     }
 
-    private func imageStream(_ bytes: Data, width: Int, height: Int, rgb: Bool, filter: String) throws -> Int {
-        let space = rgb ? "/DeviceRGB" : "/DeviceGray"
-        return try stream(bytes, "/Type /XObject /Subtype /Image /Width \(width) /Height \(height) "
-                          + "/ColorSpace \(space) /BitsPerComponent 8 /Interpolate true /Filter /\(filter)")
+    private func writeStream(_ id: Int, _ data: Data, _ attributes: String) throws {
+        xref[id] = offset
+        try push("\(base+id) 0 obj\n<< /Length \(data.count) \(attributes) >>\nstream\n")
+        try push(data)
+        try push("\nendstream\nendobj\n")
     }
 
-    private func draw(_ image: Image, in rect: CGRect, on page: inout Canvas) throws {
+    private func imageStream(_ bytes: Data, width: Int, height: Int, rgb: Bool, filter: String, transparent: Bool = false) throws -> Int {
+        let mask = transparent ? "/Mask [255 255 255 255 255 255]" : ""
+        let space = rgb ? "/DeviceRGB" : "/DeviceGray"
+        return try stream(bytes, "/Type /XObject /Subtype /Image /Width \(width) /Height \(height) "
+                          + "/ColorSpace \(space) /BitsPerComponent 8 /Interpolate false \(mask) /Filter /\(filter)")
+    }
+
+    private func draw(_ image: Image, in rect: CGRect, on page: inout Canvas, transparent: Bool = false) throws {
         let id = try imageStream(Self.rle(image.data), width: image.width, height: image.height,
-                                 rgb: image.rgb, filter: "RunLengthDecode")
+                                 rgb: image.rgb, filter: "RunLengthDecode", transparent: transparent)
         page.image(id, in: rect)
     }
 
@@ -852,6 +914,21 @@ final class PortableReport {
         mutating func swatch(_ sample: Color, in rect: CGRect) {
             fill(rect, color: sample)
             stroke(rect, color: .text, lineWidth: 0.35)
+        }
+
+        mutating func original(_ slot: Int, size: CGSize, grid: CGSize, frame: CGRect,
+                               crop: CGRect? = nil, pose: Pose = .identity, muted: Bool = false) {
+            let m = SheetPlacement(size: size, grid: grid, crop: crop ?? CGRect(origin: .zero, size: grid),
+                                   frame: frame, pose: pose, preserveAspect: false)
+            let matrix = [m.a, m.b, m.c, m.d, m.x, m.y].map {
+                String(format: "%.9f", locale: Locale(identifier: "en_US_POSIX"), $0)
+            }.joined(separator: " ")
+            images.append(-slot)
+            commands += "q \(path(frame)) W n q 0 g 0 G 1 w [] 0 d \(matrix) cm /Plan\(slot) Do Q\n"
+            if muted {
+                commands += "/Gray gs 1 g \(path(frame)) f /Fade gs \(path(frame)) f\n"
+            }
+            commands += "Q\n"
         }
 
         mutating func image(_ id: Int, in rect: CGRect) {

@@ -56,6 +56,10 @@ final class PortablePDF {
         return try body(page)
     }
 
+    func importForm(_ index: Int, into library: UnsafeMutableRawPointer) -> Int {
+        Int(prc_forms_add(library, document, Int32(index)))
+    }
+
     func addMarks(_ marks: [MarkupCopy.Mark], page index: Int) throws {
         try withPage(index) { page in
             for mark in marks {
