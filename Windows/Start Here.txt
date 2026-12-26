@@ -1,5 +1,13 @@
 Plan Revision Compare 1.3.0 Preview | Windows 11 x64
 
+Evaluation only. Use trusted local copies, up to 250 pages and 256 MiB
+per PDF. Treat reports as complete source plans even in cropped views.
+Verify all findings against the originals.
+
+Updating? Keep your old folder and run its Uninstall.cmd first. Extract
+the new ZIP separately. To roll back, unregister the new copy and run
+the old Install.cmd. Your saved settings stay in place.
+
 1. Extract the entire ZIP into a local folder you can keep. The app
    runs from that folder after registration.
 2. Run Install.cmd as your regular user to register Compare Plan Revisions

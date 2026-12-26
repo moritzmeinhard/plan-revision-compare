@@ -26,6 +26,26 @@ static DWORD utf8_path(const char *path, wchar_t **result) {
     return ERROR_SUCCESS;
 }
 
+// Capture identity and the last-write timestamp from the same handle.
+int prc_file_info(const char *path, uint64_t *values) {
+    wchar_t *wide = NULL;
+    if (utf8_path(path, &wide) != ERROR_SUCCESS) return 0;
+    HANDLE file = CreateFileW(wide, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION info;
+    BOOL ok = GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    if (!ok || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 0;
+    values[0] = info.dwVolumeSerialNumber;
+    values[1] = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+    values[2] = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    values[3] = ((uint64_t)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
+    return 1;
+}
+
 uint32_t prc_publish(const char *temporary, const char *destination) {
     wchar_t *source = NULL, *target = NULL;
     DWORD error = utf8_path(temporary, &source);

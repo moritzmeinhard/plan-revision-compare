@@ -100,6 +100,13 @@ foreach ($notice in $swift.notices) {
 $examples = Join-Path $stage 'Examples'
 python (Join-Path $root 'Tests\Portable\fixtures.py') $examples --example-pair
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic example generation failed.' }
+# Inventory of the shipped payload for IT verification against the CI archive hash.
+$inventory = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+    $relative = [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\','/')
+    $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $relative"
+}
+$inventory | Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Encoding utf8NoBOM
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
 # Leave space for the outer GitHub artifact wrapper under the 120 MB cap.
 if ((Get-Item -LiteralPath $zip).Length -gt 119000000) { throw 'Preview ZIP exceeds the size limit.' }

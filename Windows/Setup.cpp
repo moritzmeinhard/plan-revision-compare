@@ -75,7 +75,14 @@ bool fileExists(const std::wstring& file) {
 LSTATUS install() {
     const auto folder = applicationFolder();
     if (folder.empty()) return ERROR_PATH_NOT_FOUND;
-    for (const wchar_t* name : {L"PlanExplorerEN.dll", L"PlanPortableWorker.exe", L"pdfium.dll", L"swiftCore.dll"}) {
+    // Keep in sync with the pinned Swift runtime closure. CI checks the extracted package.
+    for (const wchar_t* name : {
+        L"PlanExplorerEN.dll", L"PlanPortableWorker.exe", L"pdfium.dll", L"swiftCore.dll",
+        L"_FoundationICU.dll", L"BlocksRuntime.dll", L"dispatch.dll", L"Foundation.dll",
+        L"FoundationEssentials.dll", L"FoundationInternationalization.dll", L"swift_Concurrency.dll",
+        L"swift_RegexParser.dll", L"swift_StringProcessing.dll", L"swiftCRT.dll", L"swiftDispatch.dll",
+        L"swiftWinSDK.dll"
+    }) {
         if (!fileExists(folder + L"\\" + name)) return ERROR_FILE_NOT_FOUND;
     }
     const auto dll = folder + L"\\PlanExplorerEN.dll";
@@ -129,6 +136,9 @@ int wmain(int argc, wchar_t** argv) {
             return 1;
         } else {
             status = install();
+            if (status == ERROR_FILE_NOT_FOUND) {
+                std::fputs("Incomplete package. Extract the entire ZIP into a new local folder.\n", stderr);
+            }
         }
     }
     if (status != ERROR_SUCCESS) {

@@ -3,7 +3,7 @@ import Foundation
 public enum CompareError: LocalizedError {
     case selectionCount, inputType, sameFolder, repeatedFile, settings, report
     case noReportViews, noReportContent, findingsCSV, mixedSelection, emptyFolder
-    case alignment, noRepair
+    case alignment, noRepair, inputChanged, inputLimit
     case unreadable(String)
     case unsupportedPage(Int)
     case write(Int32)
@@ -23,6 +23,8 @@ public enum CompareError: LocalizedError {
         case .emptyFolder: return "Each folder must contain at least one PDF directly inside it."
         case .alignment: return "Check the selected files and pick two matching points far apart on each sheet."
         case .noRepair: return "No further matched sheet pairs need alignment repair."
+        case .inputChanged: return "A source PDF changed during comparison. Close the files and compare again."
+        case .inputLimit: return "Each input PDF must be at most 256 MiB and 250 pages. Split larger sets before comparing."
         case .inputType: return "Select two regular PDF files."
         case .sameFolder: return "Place both PDF files in the same folder."
         case .repeatedFile: return "Select two different PDF files."

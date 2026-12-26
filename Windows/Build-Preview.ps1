@@ -26,9 +26,9 @@ try {
     $null = New-Item -Path $out -ItemType Directory
     Push-Location $out
     try {
-        cl.exe /nologo /utf-8 /std:c++17 /EHsc /LD /MT (Join-Path $PSScriptRoot 'Explorer.cpp') /link /OUT:PlanExplorerEN.dll ('/DEF:' + (Join-Path $PSScriptRoot 'Explorer.def')) shlwapi.lib ole32.lib uuid.lib
+        cl.exe /nologo /utf-8 /std:c++17 /EHsc /GS /guard:cf /sdl /LD /MT (Join-Path $PSScriptRoot 'Explorer.cpp') /link /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OUT:PlanExplorerEN.dll ('/DEF:' + (Join-Path $PSScriptRoot 'Explorer.def')) shlwapi.lib ole32.lib uuid.lib
         if ($LASTEXITCODE -ne 0) { throw 'Explorer handler build failed.' }
-        cl.exe /nologo /utf-8 /std:c++17 /EHsc /MT (Join-Path $PSScriptRoot 'Setup.cpp') /link /OUT:PlanSetupEN.exe advapi32.lib shell32.lib
+        cl.exe /nologo /utf-8 /std:c++17 /EHsc /GS /guard:cf /sdl /MT (Join-Path $PSScriptRoot 'Setup.cpp') /link /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OUT:PlanSetupEN.exe advapi32.lib shell32.lib
         if ($LASTEXITCODE -ne 0) { throw 'Per-user setup build failed.' }
 
         Remove-Item -LiteralPath 'Explorer.obj','Setup.obj','PlanExplorerEN.lib','PlanExplorerEN.exp' -ErrorAction SilentlyContinue

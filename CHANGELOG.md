@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Check source identity and metadata before publishing. Reject duplicate hard links and oversized inputs on both platforms.
+- Publish validated markup PDFs and notes under collision-safe names alongside reports and CSV files.
+- Test partial Windows extraction, reinstall and payload checksums. Hide the Explorer command for mixed file and folder selections.
+
 - Render colored changes from the original drawing on supported vector sheets in Overlay and Differences Only.
 
 - Preserve source drawing vectors in full-comparison overlays, detail views and full sheets.

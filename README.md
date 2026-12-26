@@ -2,6 +2,8 @@
 
 Compare two revisions of a construction drawing PDF directly from Finder or Windows Explorer. The app creates an offline PDF report beside your plans, with a sheet index, color-coded changes and clickable detail views. It does not modify the source PDFs.
 
+**Pilot build.** Compare stable, trusted files of up to 256 MiB and 250 pages each. Reports may contain complete source sheets behind clipped views. Protect them like the originals. See the [IT evaluation and rollback checklist](docs/pilot.md).
+
 ## Demo
 
 ![On macOS, two PDFs are selected in Finder and compared through Quick Actions. The resulting PDF shows a new garage storage room and an enlarged bedroom window.](docs/demo.gif)

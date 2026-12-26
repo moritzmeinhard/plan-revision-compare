@@ -45,11 +45,11 @@ final class PDFSource {
 
     init(_ url: URL) throws {
         self.url = url
-        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else { throw CompareError.inputType }
+        _ = try InputCheck(url)
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
             throw CompareError.unreadable(url.lastPathComponent)
         }
+        guard document.pageCount <= InputCheck.maxPages else { throw CompareError.inputLimit }
         self.document = document
         self.sheets = []
     }
@@ -116,7 +116,9 @@ final class PDFSource {
 
 func pageSize(_ reference: CGPDFPage, index: Int) throws -> CGSize {
     let box = reference.getBoxRect(.cropBox)
-    guard box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else {
+    guard box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0,
+          min(box.width, box.height) / max(box.width, box.height) > 0.0001,
+          (2304 / max(box.width, box.height)).isFinite else {
         throw CompareError.unsupportedPage(index + 1)
     }
     return reference.rotationAngle.isMultiple(of: 180)

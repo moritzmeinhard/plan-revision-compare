@@ -1,5 +1,6 @@
 """Verify the extracted Windows preview, registration and example export."""
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,13 @@ import winreg
 from smoke import regular_pdf_digest
 
 payload = Path(sys.argv[1]).resolve(strict=True)
+manifest = payload / "SHA256SUMS.txt"
+expected = {name: digest for digest, name in
+            (line.split("  ", 1) for line in manifest.read_text(encoding="utf-8").splitlines())}
+actual = {p.relative_to(payload).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+          for p in payload.rglob("*") if p.is_file() and p != manifest}
+assert expected == actual, "Package inventory mismatch"
+print(f"Verified all {len(actual)} extracted file digests.", flush=True)
 library = ctypes.WinDLL(str(payload / "PlanExplorerEN.dll"), winmode=0x100 | 0x800)
 assert library.DllCanUnloadNow() == 0
 for name in ("Install.cmd", "Uninstall.cmd", "Start Here.txt", "Report-Settings.ps1"):
@@ -69,6 +77,16 @@ folder_key = r"Software\Classes\Directory\shell\PlanRevisionCompareEN"
 assert not registry_value(folder_key, None)
 assert not registry_value(server_key, None) and not registry_value(menu_key, None), "Use a fresh Windows test account"
 verify_class_factory()
+# A partially extracted copy must not leave a broken command in Explorer.
+with tempfile.TemporaryDirectory() as partial:
+    missing = "FoundationEssentials.dll"
+    for path in payload.iterdir():
+        if path.is_file() and path.name != missing:
+            shutil.copyfile(path, Path(partial) / path.name)
+    process = subprocess.run([str(Path(partial) / "PlanSetupEN.exe"), "install"], cwd=partial,
+                             env=standard_env, capture_output=True, timeout=30)
+    assert process.returncode != 0 and b"Incomplete package" in process.stderr, process
+    assert all(not registry_value(key, None) for key in (server_key, menu_key, folder_key))
 started = monotonic()
 print("Checking per-user registration and removal.", flush=True)
 try:
@@ -88,6 +106,13 @@ finally:
 assert b"Explorer command removed." in removed.stdout
 assert not registry_value(folder_key, None)
 assert not registry_value(server_key, None) and not registry_value(menu_key, None)
+setup("uninstall")
+try:
+    setup("install")
+    assert registry_value(menu_key, "ExplorerCommandHandler") == class_id
+finally:
+    setup("uninstall")
+assert all(not registry_value(key, None) for key in (server_key, menu_key, folder_key))
 print(f"Per-user setup and removal verified in {monotonic() - started:.1f} seconds.", flush=True)
 
 with tempfile.TemporaryDirectory(prefix="Plan Comparison Package-") as work:

@@ -155,7 +155,50 @@ def verify(root):
     print("Two-point repair, crop, rotation, stale request rejection and no saved transform passed")
 
 
+def verify_integrity(root):
+    root.mkdir()
+    inputs = [root / f"Sheet REV-{i}.pdf" for i in (1, 2)]
+    for i, path in enumerate(inputs, 1):
+        drawing(path, i)
+    original = [path.read_bytes() for path in inputs]
+    alias = root / "Another name.pdf"
+    os.link(inputs[0], alias)
+    assert "two different" in run([inputs[0], alias], root, False)
+    large = root / "Large set.pdf"
+    document = Canvas(str(large), invariant=1)
+    for i in range(251):
+        document.drawString(40, 100, str(i))
+        document.showPage()
+    document.save()
+    assert "250 pages" in run([inputs[0], large], root, False)
+    options = root / "Report.json"
+    for content in ('{"overview":', '{}' + ' ' * 1048576):
+        options.write_text(content, encoding="utf-8")
+        assert "settings" in run(inputs, root, False)
+    assert not list(root.glob("Plan Comparison*"))
+    options.write_text(json.dumps({"exportMarkupCopy": True, "exportFindingsCSV": True}))
+    collision = root / "Plan Comparison - After Markups.pdf"
+    collision.write_bytes(b"keep")
+    report = run(inputs, root)
+    assert report.name == "Plan Comparison.pdf"
+    with pdfium.PdfDocument(root / "Plan Comparison - After Markups 2.pdf") as doc:
+        page = doc[0]
+        assert len(doc) == 1 and pdfium.raw.FPDFPage_GetAnnotCount(page.raw) > 0
+    assert collision.read_bytes() == b"keep"
+    note = root / "Plan Comparison 2 - After Markups.txt"
+    note.write_bytes(b"preserve")
+    copy = root / "Sheet REV-3.pdf"
+    copy.write_bytes(original[0])
+    run([inputs[0], copy], root)
+    assert "No findings" in (root / "Plan Comparison 2 - After Markups 2.txt").read_text(encoding="utf-8")
+    assert note.read_bytes() == b"preserve"
+    assert original == [path.read_bytes() for path in inputs]
+    assert not any(p.name.endswith((".tmp", ".streams")) for p in root.iterdir())
+    print("PASS: file identity, 251-page input, malformed/oversize settings, markup and note collisions, cleanup")
+
+
 if __name__ == "__main__":
     worker = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as directory:
         verify(Path(directory))
+        verify_integrity(Path(directory) / "Integrity")

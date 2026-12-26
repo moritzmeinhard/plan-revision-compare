@@ -105,9 +105,16 @@ final class PortableReport {
     init(_ url: URL, selection: PlanSelection, options: ReportOptions, sheetCount: Int,
          logo: PortableLogo?, forms: PlanForms) throws {
         self.forms = forms
-        spoolURL = url.appendingPathExtension("streams")
-        try Data().write(to: spoolURL, options: .withoutOverwriting)
-        spool = try FileHandle(forUpdating: spoolURL)
+        file = try FileHandle(forWritingTo: url)
+        let scratch = url.appendingPathExtension("streams")
+        spoolURL = scratch
+        try Data().write(to: scratch, options: .withoutOverwriting)
+        do {
+            spool = try FileHandle(forUpdating: scratch)
+        } catch {
+            try? FileManager.default.removeItem(at: scratch)
+            throw error
+        }
         self.options = options
         self.sheetCount = sheetCount
         chronological = selection.hasChronology
@@ -117,7 +124,6 @@ final class PortableReport {
         tableTop = 90 + CGFloat(sourceLines.reduce(0) { $0 + $1.count }) * 12
         rowsPerPage = max(1, Int((535 - tableTop) / Self.rowHeight))
         overviewCount = options.overview ? (sheetCount + rowsPerPage - 1) / rowsPerPage : 0
-        file = try FileHandle(forWritingTo: url)
 
         if let logo {
             self.logo = logo

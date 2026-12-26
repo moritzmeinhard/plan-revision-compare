@@ -33,6 +33,7 @@ static bool same(const std::wstring& a, const std::wstring& b) {
 static bool selection(IShellItemArray* items, Paths& paths) {
     DWORD count = 0;
     if (!items || FAILED(items->GetCount(&count)) || count != 2) return false;
+    bool folders = false;
     for (DWORD i=0; i<count; ++i) {
         IShellItem* item = nullptr;
         if (FAILED(items->GetItemAt(i,&item))) return false;
@@ -44,7 +45,10 @@ static bool selection(IShellItemArray* items, Paths& paths) {
         CoTaskMemFree(path);
         const auto flags = GetFileAttributesW(paths[i].c_str());
         if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
-        if (!(flags & FILE_ATTRIBUTE_DIRECTORY) && !same(PathFindExtensionW(paths[i].c_str()), L".pdf")) return false;
+        const bool folder = (flags & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (i == 0) folders = folder;
+        else if (folder != folders) return false;
+        if (!folder && !same(PathFindExtensionW(paths[i].c_str()), L".pdf")) return false;
     }
     auto base=directory(paths[0]);
     return !base.empty() && same(base,directory(paths[1])) && !same(paths[0],paths[1]);

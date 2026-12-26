@@ -39,18 +39,24 @@ final class MarkupCopy {
         }
     }
 
-    func write(_ source: URL, beside report: URL, chronological: Bool, available: Bool) throws {
+    func write(_ source: URL, expected: InputCheck, beside report: URL, chronological: Bool, available: Bool) throws {
         let side = chronological ? "After" : "File B"
         let stem = report.deletingPathExtension().lastPathComponent + " - " + side + " Markups"
         let folder = report.deletingLastPathComponent()
         if !pages.isEmpty {
             do {
                 guard available else { throw CompareError.pdfLibrary }
+                try expected.verify(source)
                 let copy = try PortablePDF(source)
+                try expected.verify(source)
                 for page in pages.keys.sorted() { try copy.addMarks(pages[page]!, page: page) }
                 let bytes = try copy.annotatedData()
-                let url = folder.appendingPathComponent(stem + ".pdf")
-                try bytes.write(to: url, options: .withoutOverwriting)
+                try OutputPublisher.write(bytes, in: folder, stem: stem, ext: "pdf") { temporary in
+                    try PortablePDF.validateReport(temporary, pageCount: copy.count)
+                    try expected.verify(source)
+                }
+            } catch CompareError.inputChanged {
+                skipped.append("Source changed during export. Compare again before using these findings.")
             } catch {
                 skipped.append("Could not save an annotated copy. Check existing files, signatures and PDF restrictions.")
             }
@@ -59,7 +65,7 @@ final class MarkupCopy {
         }
         if !skipped.isEmpty {
             let note = (["Source: " + source.lastPathComponent] + skipped).joined(separator: "\n")
-            try Data(note.utf8).write(to: folder.appendingPathComponent(stem + ".txt"), options: .withoutOverwriting)
+            try OutputPublisher.write(Data(note.utf8), in: folder, stem: stem, ext: "txt")
         }
     }
 }

@@ -29,6 +29,7 @@ public enum PlanComparison {
                                 settings: ReportSettingsStore, repair: ManualAlignment? = nil) throws -> URL {
         let options = try options ?? settings.loadOptions()
         guard options.hasViews else { throw CompareError.noReportViews }
+        let (first, second) = try InputCheck.pair(selection)
         let a = try PDFSource(selection.a).indexed()
         let b = try PDFSource(selection.b).indexed()
         let byteIdentical = FileManager.default.contentsEqual(atPath: a.url.path, andPath: b.url.path)
@@ -49,9 +50,11 @@ public enum PlanComparison {
             renderer.markup = markup
             let count = try renderer.write(a: a, b: b, entries: entries, content: content, findingsCSV: findingsCSV)
             guard PDFDocument(url: output)?.pageCount == count else { throw CompareError.report }
+            try first.verify(selection.a)
+            try second.verify(selection.b)
         }
         _ = try findingsCSV?.write(beside: report)
-        try markup?.write(selection.b, beside: report, chronological: selection.hasChronology, available: PDFSource.geometryRuntime)
+        try markup?.write(selection.b, expected: second, beside: report, chronological: selection.hasChronology, available: PDFSource.geometryRuntime)
         return report
     }
 }

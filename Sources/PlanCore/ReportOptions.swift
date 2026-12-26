@@ -120,7 +120,18 @@ public struct ReportSettingsStore {
 
     public func loadOptions() throws -> ReportOptions {
         do {
-            return try JSONDecoder().decode(ReportOptions.self, from: Data(contentsOf: optionsFile))
+            let attrs = try FileManager.default.attributesOfItem(atPath: optionsFile.path)
+            let limit = 1_048_576
+            guard attrs[.type] as? FileAttributeType == .typeRegular,
+                  let size = attrs[.size] as? NSNumber, size.uint64Value <= limit else {
+                throw CompareError.settings
+            }
+            let handle = try FileHandle(forReadingFrom: optionsFile)
+            defer { try? handle.close() }
+            guard let data = try handle.read(upToCount: limit + 1), data.count == size.intValue else {
+                throw CompareError.settings
+            }
+            return try JSONDecoder().decode(ReportOptions.self, from: data)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return .init()
         } catch {

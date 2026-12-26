@@ -44,8 +44,8 @@ These instructions build the unsigned English 1.3.0 Preview. Use synthetic plans
 - A complete report is created beside the sources, with a unique filename;
   neither source nor a previous report is overwritten. The output folder must
   be writable. Compare is offline.
-- The portable renderer follows the macOS report layout. Plan images are
-  rasterized by PDFium rather than PDFKit; fonts and text rendering can differ.
+- The portable renderer follows the macOS report layout. Supported vector sheets
+  retain original ink through PDFium forms. Raster fallbacks still apply.
   Text outside WinAnsi may be substituted in report display, not paths.
 - Finding numbers link between the marked plan and matching excerpt when both
   views are present. With only overview and excerpt pages, the excerpt links to

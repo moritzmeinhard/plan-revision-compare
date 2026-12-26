@@ -17,19 +17,19 @@ final class PortablePDF {
     let count: Int
 
     init(_ url: URL) throws {
-        let v = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard v.isRegularFile == true, v.isSymbolicLink != true,
-              let size = v.fileSize, size > 0, size <= 256 * 1024 * 1024 else { throw CompareError.inputType }
+        _ = try InputCheck(url)
         let input = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard !input.isEmpty, input.count <= 256 * 1024 * 1024 else { throw CompareError.inputType }
+        guard !input.isEmpty, input.count <= InputCheck.maxBytes else { throw CompareError.inputType }
         let copy = UnsafeMutableRawPointer.allocate(byteCount: input.count, alignment: 16)
         input.copyBytes(to: copy.assumingMemoryBound(to: UInt8.self), count: input.count)
         guard let doc = prc_document(copy, input.count) else {
             copy.deallocate(); throw CompareError.unreadable(url.lastPathComponent)
         }
         let n = Int(prc_pages(doc))
-        guard (1...250).contains(n) else {
-            prc_close_document(doc); copy.deallocate(); throw CompareError.unreadable(url.lastPathComponent)
+        guard (1...InputCheck.maxPages).contains(n) else {
+            prc_close_document(doc); copy.deallocate()
+            if n > InputCheck.maxPages { throw CompareError.inputLimit }
+            throw CompareError.unreadable(url.lastPathComponent)
         }
         document = doc; bytes = copy; count = n
     }

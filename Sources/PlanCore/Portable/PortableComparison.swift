@@ -1,9 +1,6 @@
 import Foundation
 import PlanEngine
 import PDFiumBridge
-#if os(Windows)
-import WinSDK
-#endif
 
 public enum PortableComparison {
     public static func run(_ paths: [String]) throws -> URL {
@@ -27,11 +24,7 @@ public enum PortableComparison {
 
     private static func compare(_ selection: PlanSelection, repair: ManualAlignment? = nil) throws -> URL {
         let fm = FileManager.default
-        let first = try selection.a.resourceValues(forKeys: [.fileResourceIdentifierKey])
-        let second = try selection.b.resourceValues(forKeys: [.fileResourceIdentifierKey])
-        if let a = first.fileResourceIdentifier as? NSObject, let b = second.fileResourceIdentifier as? NSObject,
-           a.isEqual(b) { throw CompareError.repeatedFile }
-
+        let inputs = try InputCheck.pair(selection)
         let (options, settingsURL) = try initialize()
         let a = try PortablePDF(selection.a), b = try PortablePDF(selection.b)
         let x = try a.index(), y = try b.index()
@@ -39,7 +32,7 @@ public enum PortableComparison {
         let matches = identical ? x.indices.map { SheetMatch.pair(a: $0, b: $0, byLabel: false) }
             : SheetMatcher.match(x.map(\.descriptor), y.map(\.descriptor))
         let selected = try repair?.selected(matches) ?? matches
-        return try export(selection, a: a, b: b, x: x, y: y, matches: selected, options: options,
+        return try export(selection, inputs: inputs, a: a, b: b, x: x, y: y, matches: selected, options: options,
                           settingsURL: settingsURL, repair: repair)
     }
 
@@ -70,7 +63,8 @@ public enum PortableComparison {
         return (options, settingsURL)
     }
 
-    private static func export(_ selection: PlanSelection, a: PortablePDF, b: PortablePDF,
+    private static func export(_ selection: PlanSelection, inputs: (InputCheck, InputCheck),
+                               a: PortablePDF, b: PortablePDF,
                                x: [PortableSheet], y: [PortableSheet], matches: [SheetMatch],
                                options: ReportOptions, settingsURL: URL?, repair: ManualAlignment?) throws -> URL {
         let fm = FileManager.default
@@ -83,44 +77,12 @@ public enum PortableComparison {
                               matches: matches, logo: PortableLogo(settingsURL), findingsCSV: findingsCSV,
                               markup: markup, repair: repair)
         try PortablePDF.validateReport(temporary, pageCount: count)
-        let report = try publish(temporary, in: selection.folder)
+        try inputs.0.verify(selection.a)
+        try inputs.1.verify(selection.b)
+        let report = try OutputPublisher.publish(temporary, stem: "Plan Comparison", ext: "pdf")
         _ = try findingsCSV?.write(beside: report)
-        try markup?.write(selection.b, beside: report, chronological: selection.hasChronology, available: true)
+        try markup?.write(selection.b, expected: inputs.1, beside: report, chronological: selection.hasChronology, available: true)
         return report
-    }
-
-    private static func publish(_ temporary: URL, in folder: URL) throws -> URL {
-        #if !os(Windows)
-        let fm = FileManager.default
-        #endif
-        for n in 1...100_000 {
-            let suffix = n == 1 ? "" : " \(n)"
-            let target = folder.appendingPathComponent("Plan Comparison\(suffix).pdf")
-            #if os(Windows)
-            let result = temporary.withUnsafeFileSystemRepresentation { source in
-                target.withUnsafeFileSystemRepresentation { destination -> UInt32 in
-                    guard let source, let destination else { return UInt32(ERROR_INVALID_NAME) }
-                    return prc_publish(source, destination)
-                }
-            }
-            switch result {
-            case UInt32(ERROR_SUCCESS): return target
-            case UInt32(ERROR_ALREADY_EXISTS), UInt32(ERROR_FILE_EXISTS): continue
-            default:
-                throw CompareError.publish(windowsError: result)
-            }
-            #else
-            // A hard link publishes the validated file and reserves the name atomically.
-            do { try fm.linkItem(at: temporary, to: target); return target }
-            catch {
-                if (error as NSError).code == CocoaError.fileWriteFileExists.rawValue &&
-                    (error as NSError).domain == NSCocoaErrorDomain { continue }
-                if fm.fileExists(atPath: target.path) { continue }
-                throw CompareError.publish(windowsError: nil)
-            }
-            #endif
-        }
-        throw CompareError.report
     }
 
     private static func write(url: URL, selection: PlanSelection, options: ReportOptions,
