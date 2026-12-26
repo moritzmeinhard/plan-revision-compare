@@ -161,7 +161,7 @@ final class PortableReport {
         }
 
         if overlay, let marking {
-            try addMap(sheet, changes: changes, marking: marking, findings: findings,
+            try addMap(sheet, rightGrid: CGSize(width: rhs.width, height: rhs.height), changes: changes, marking: marking, findings: findings,
                        differencesOnly: false, linkExcerpts: excerpts, preferred: true, index: index)
         }
         if excerpts, let marking {
@@ -173,7 +173,7 @@ final class PortableReport {
             }
         }
         if differences, let marking {
-            try addMap(sheet, changes: changes, marking: marking, findings: findings,
+            try addMap(sheet, rightGrid: CGSize(width: rhs.width, height: rhs.height), changes: changes, marking: marking, findings: findings,
                        differencesOnly: true, linkExcerpts: excerpts, preferred: !overlay, index: index)
         }
         if whole {
@@ -325,7 +325,7 @@ final class PortableReport {
 
     private typealias Legend = [(title: String, color: Color)]
 
-    private func addMap(_ sheet: Sheet, changes: ChangeMap, marking: ReportMarking, findings: [Finding],
+    private func addMap(_ sheet: Sheet, rightGrid: CGSize, changes: ChangeMap, marking: ReportMarking, findings: [Finding],
                         differencesOnly: Bool, linkExcerpts: Bool, preferred: Bool, index: Int) throws {
         let title = differencesOnly ? "Differences Only" : "Overlay"
         let categories: [ReportInk] = [.nextOnly, .previousOnly, .changed]
@@ -336,7 +336,17 @@ final class PortableReport {
         let slot = try (differencesOnly || sheet.review == .geometry) ? nil : source.flatMap {
             try forms.slot(side: 0, index: $0.index)
         }
-        let image = Image(overlay: changes, marking: marking, differencesOnly: differencesOnly || slot != nil)
+        let clips = sheet.scan || sheet.review == .geometry ? [] : marking.inkClips(changes)
+        var layers: [(InkClip, Int, CGSize)] = []
+        for clip in clips {
+            guard let page = clip.side == 0 ? sheet.a : sheet.b,
+                  let id = try forms.slot(side: clip.side, index: page.index) else {
+                layers.removeAll()
+                break
+            }
+            layers.append((clip, id, page.pageSize))
+        }
+        let image = Image(overlay: changes, marking: marking, rasterInk: layers.isEmpty, differencesOnly: differencesOnly || slot != nil)
         let standardScale = min(762 / image.size.width, 382 / image.size.height)
         let rail = min(Self.planWidth / image.size.width, 517 / image.size.height) > standardScale
         var page = sheetPage(index)
@@ -363,6 +373,12 @@ final class PortableReport {
             page.original(slot, size: source.pageSize, grid: image.size, frame: placement, muted: true)
         }
         try draw(image, in: placement, on: &page, transparent: slot != nil)
+        if case let .compared(registration, _) = sheet.status {
+            for (clip, id, size) in layers {
+                page.tinted(clip, slot: id, size: size, grid: image.size, rightGrid: rightGrid,
+                            pose: registration.pose, frame: placement)
+            }
+        }
         page.stroke(placement)
         drawFindings(findings, marking: marking, picture: image, in: placement, frame: frame,
                      linkExcerpts: linkExcerpts, addDestinations: preferred, on: &page)
@@ -765,7 +781,7 @@ final class PortableReport {
             let bounds = "\(Self.number(Self.width)) \(Self.number(Self.height))"
             try object(page.id, "<< /Type /Page /Parent \(base+2) 0 R /MediaBox [0 0 \(bounds)] "
                 + "/Resources << /Font << /F1 \(base+3) 0 R /F2 \(base+4) 0 R /F3 \(base+5) 0 R >> "
-                + "/ExtGState << /Gray << /BM /Color >> /Fade << /BM /Normal /ca 0.30 >> >> /XObject << \(resources) >> >> "
+                + "/ExtGState << /Tint << /BM /Screen >> /Gray << /BM /Color >> /Fade << /BM /Normal /ca 0.30 >> >> /XObject << \(resources) >> >> "
                 + "/Contents [\(base+page.content) 0 R \(base+footerID) 0 R]\(links) >>")
         }
         xref = prefix.offsets + xref.dropFirst()
@@ -916,6 +932,16 @@ final class PortableReport {
             stroke(rect, color: .text, lineWidth: 0.35)
         }
 
+        mutating func tinted(_ clip: InkClip, slot: Int, size: CGSize, grid: CGSize,
+                             rightGrid: CGSize, pose: Pose, frame: CGRect) {
+            commands += "q\n"
+            for rect in clip.rectangles(grid: grid, frame: frame) { commands += path(rect) + "\n" }
+            commands += "W n 1 g \(path(frame)) f\n"
+            original(slot, size: size, grid: clip.side == 0 ? grid : rightGrid, frame: frame,
+                     crop: CGRect(origin: .zero, size: grid), pose: clip.side == 0 ? .identity : pose)
+            commands += "/Gray gs 1 g \(path(frame)) f /Tint gs \(Color.ink(clip.color).fill) \(path(frame)) f Q\n"
+        }
+
         mutating func original(_ slot: Int, size: CGSize, grid: CGSize, frame: CGRect,
                                crop: CGRect? = nil, pose: Pose = .identity, muted: Bool = false) {
             let m = SheetPlacement(size: size, grid: grid, crop: crop ?? CGRect(origin: .zero, size: grid),
@@ -950,7 +976,7 @@ final class PortableReport {
 
         init(gray: Plane) { self.init(width: gray.width, height: gray.height, rgb: false, data: gray.pixels) }
 
-        init(overlay: ChangeMap, marking: ReportMarking, differencesOnly: Bool) {
+        init(overlay: ChangeMap, marking: ReportMarking, rasterInk: Bool, differencesOnly: Bool) {
             let w = marking.width, h = marking.height
             let palette = ReportInk.allCases.map(\.rgb)
             var pixels = [UInt8](repeating: 255, count: w * h * 3)
@@ -958,6 +984,7 @@ final class PortableReport {
                 let offset = i * 3
                 switch category {
                 case .previousOnly, .nextOnly, .changed:
+                    guard rasterInk else { continue }
                     let color = palette[Int(category.rawValue)]
                     pixels[offset] = color[0]
                     pixels[offset + 1] = color[1]
@@ -966,7 +993,7 @@ final class PortableReport {
                     let shade: UInt8
                     if category == .outside {
                         shade = (i / w + i % w).isMultiple(of: 19) ? 213 : 245
-                    } else if marking.hasYellowNeighbor(i) {
+                    } else if rasterInk && marking.hasYellowNeighbor(i) {
                         shade = 57
                     } else {
                         shade = differencesOnly ? 255 : 255 - UInt8(Int(overlay.strength[i]) * 70 / 100)

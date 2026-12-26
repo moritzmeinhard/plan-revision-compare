@@ -282,7 +282,7 @@ final class PDFReport {
             case .overlay, .differencesOnly:
                 guard let map, let marking else { throw CompareError.report }
                 let firstMap = page == .overlay || !pages.contains(.overlay)
-                try overlay(entry, original: originals.first, map: map, marking: marking, regions: regions,
+                try overlay(entry, originals: originals, map: map, marking: marking, regions: regions,
                             differencesOnly: page == .differencesOnly,
                             linkExcerpts: hasExcerpts, destination: destination, mapName: firstMap ? mapName : nil)
             case let .excerpts(range):
@@ -322,7 +322,7 @@ final class PDFReport {
         }
     }
 
-    private func overlay(_ entry: ReportEntry, original: Original?, map: ChangeMap, marking: ReportMarking,
+    private func overlay(_ entry: ReportEntry, originals: [Original], map: ChangeMap, marking: ReportMarking,
                          regions: [NumberedRegion], differencesOnly: Bool, linkExcerpts: Bool, destination: String?, mapName: String?) throws {
         let title = differencesOnly ? "Differences Only" : "Overlay"
         let legend: [(String, CGColor)]
@@ -331,8 +331,9 @@ final class PDFReport {
         } else {
             legend = differenceKey(marking, showCommon: !differencesOnly)
         }
-        let underlay = differencesOnly ? nil : original
-        let image = try overlayImage(map, marking: marking, differencesOnly: differencesOnly || underlay != nil)
+        let underlay = differencesOnly ? nil : originals.first
+        let clips = entry.scan || originals.isEmpty ? [] : marking.inkClips(map)
+        let image = try overlayImage(map, marking: marking, rasterInk: clips.isEmpty, differencesOnly: differencesOnly || underlay != nil)
         let size = CGSize(width: image.width, height: image.height)
         let standardScale = min(762 / size.width, 382 / size.height)
         let strip = min(Self.planWidth / size.width, 517 / size.height) > standardScale
@@ -367,6 +368,20 @@ final class PDFReport {
             pdf.draw(changes, in: placement)
         } else {
             pdf.draw(image, in: placement)
+        }
+        for clip in clips {
+            pdf.saveGState()
+            pdf.clip(to: clip.rectangles(grid: size, frame: placement))
+            fill(white, placement)
+            pdf.setFillColor(ink)
+            pdf.setStrokeColor(ink)
+            originals[clip.side].draw(in: pdf, crop: CGRect(origin: .zero, size: size), frame: placement)
+            // Screen maps black to the report ink and keeps the paper white.
+            pdf.setBlendMode(.color)
+            fill(white, placement)
+            pdf.setBlendMode(.screen)
+            fill(clip.color.color, placement)
+            pdf.restoreGState()
         }
         outline(placement)
         var tags: [CGRect] = []
@@ -466,7 +481,7 @@ final class PDFReport {
         return preferred
     }
 
-    private func overlayImage(_ map: ChangeMap, marking: ReportMarking,
+    private func overlayImage(_ map: ChangeMap, marking: ReportMarking, rasterInk: Bool,
                               differencesOnly: Bool) throws -> CGImage {
         let w = marking.width, h = marking.height
         let palette = ReportInk.allCases.map(\.rgb)
@@ -476,6 +491,7 @@ final class PDFReport {
             let offset = i * 3
             switch category {
             case .previousOnly, .nextOnly, .changed:
+                guard rasterInk else { continue }
                 let color = palette[Int(category.rawValue)]
                 pixels[offset] = color[0]
                 pixels[offset + 1] = color[1]
@@ -484,7 +500,7 @@ final class PDFReport {
                 let shade: UInt8
                 if category == .outside {
                     shade = (i / w + i % w).isMultiple(of: 19) ? 213 : 245
-                } else if marking.hasYellowNeighbor(i) {
+                } else if rasterInk && marking.hasYellowNeighbor(i) {
                     shade = 57
                 } else {
                     shade = differencesOnly ? 255 : 255 - UInt8(Int(map.strength[i]) * 70 / 100)

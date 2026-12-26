@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Render colored changes from the original drawing on supported vector sheets in Overlay and Differences Only.
+
 - Preserve source drawing vectors in full-comparison overlays, detail views and full sheets.
 
 - Group verified title-block fields at the end of each sheet's detail views.

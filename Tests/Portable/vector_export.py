@@ -12,7 +12,7 @@ from reportlab.lib.pagesizes import A0, landscape
 from reportlab.pdfgen.canvas import Canvas
 
 
-def drawing(path, revision):
+def drawing(path, revision, colored=False):
     width, height = landscape(A0)
     page = Canvas(str(path), pagesize=(width, height), invariant=1)
     page.setLineWidth(4)
@@ -31,7 +31,16 @@ def drawing(path, revision):
             page.drawString(x + 10, y + 82, f"ROOM {i * 12 + j}")
             page.setLineWidth(3)
             page.line(x + 97, y + 5, x + 97, y + 50)
-            if (i, j) in [(6, 8), (12, 4)]:
+            if colored:
+                if (i, j, revision) not in [(6, 8, 2), (12, 4, 1)]:
+                    continue
+                page.setLineWidth(1)
+                for n in range(7):
+                    page.arc(x + 10 + 20*n, y + 122, x + 30 + 20*n, y + 142, 0, 180)
+                page.line(x + 10, y + 98, x + 54, y + 126)
+                page.setFont("Helvetica", 10)
+                page.drawString(x + 57, y + 110, "FD60   1.25 m")
+            elif (i, j) in [(6, 8), (12, 4)]:
                 page.setLineWidth(4)
                 page.rect(x + 10, y + 100, 65 if revision == 1 else 115, 45)
     page.setFont("Helvetica", 18)
@@ -39,10 +48,10 @@ def drawing(path, revision):
     page.save()
 
 
-def verify(worker, root):
+def verify(worker, root, colored=False):
     files = [root / f"A0 REV-{i}.pdf" for i in (1, 2)]
     for i, path in enumerate(files, 1):
-        drawing(path, i)
+        drawing(path, i, colored)
     hashes = [hashlib.sha256(path.read_bytes()).digest() for path in files]
     options = dict(fullSheets=True, differencesOnly=True, exportFindingsCSV=True)
     (root / "Report.json").write_text(json.dumps(options), encoding="utf-8")
@@ -59,6 +68,29 @@ def verify(worker, root):
             paths = list(page.get_objects(filter=[pdf.raw.FPDF_PAGEOBJ_PATH]))
             assert len(paths) > 4000, (index, len(paths))
             assert "ROOM 80" in page.get_textpage().get_text_range()
+        if colored:
+            assert "Added" in csv and "Removed" in csv
+            for index in (1, 3):  # Overlay and Differences Only
+                for x, y, added in [(395, 392, True), (590, 262, False)]:
+                    # At 35x the diagonal moves about 0.64 screen pixels per column.
+                    # The old analysis bitmap stayed level for ~10 pixels at a time.
+                    image = doc[index].render(scale=35, crop=(x, y, 842-x-31, 595-y-13)).to_pil().convert("RGB")
+                    def colored_pixel(col, row):
+                        r, g, b = image.getpixel((col, row))
+                        return g - r > 75 if added else r - g > 100
+                    centers = []
+                    for col in range(110, 310):
+                        rows = [r for r in range(145, 390) if colored_pixel(col, r)]
+                        assert rows, (index, added, col)
+                        centers.append(sum(rows) / len(rows))
+                    offsets = [y + x * 28 / 44 for x, y in enumerate(centers)]
+                    assert max(offsets) - min(offsets) < 2, (index, added, max(offsets) - min(offsets))
+                    # Seven scallops have seven separate tops at a common height.
+                    peaks = max(sum(b and not a for a, b in zip(row, row[1:]))
+                                for row in ([colored_pixel(c, r) for c in range(20, 1050)]
+                                            for r in range(10, 140, 3)))
+                    assert peaks >= 7, peaks
+            print("PASS: A0 added and removed vector curves and diagonals at 35x in both maps")
         # Render only the hatch beside F01 at 30x. Count actual strokes,
         # including their white gaps, independent of PDF content extraction.
         page = doc[1]
@@ -71,4 +103,6 @@ def verify(worker, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        verify(Path(sys.argv[1]).resolve(strict=True), Path(tmp))
+        worker = Path(sys.argv[1]).resolve(strict=True)
+        verify(worker, Path(tmp))
+        verify(worker, Path(tmp), colored=True)
